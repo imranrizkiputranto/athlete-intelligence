@@ -1,0 +1,28 @@
+# arduino-cli build profiles: pin the exact core and library versions so the
+# build is reproducible. Use with:  arduino-cli compile --profile feather_c6
+# (the Arduino IDE ignores this file; set the same versions by hand there).
+profiles:
+  feather_c6:
+    notes: Adafruit ESP32-C6 Feather, USB CDC On Boot enabled (Serial over USB)
+    fqbn: esp32:esp32:adafruit_feather_esp32c6:CDCOnBoot=cdc
+    platforms:
+      - platform: esp32:esp32 (3.3.12)
+        platform_index_url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+    libraries:
+      - Adafruit LSM6DS (4.7.4)
+      - Adafruit MAX1704X (1.0.3)
+      - Adafruit BusIO (1.17.4)
+      - Adafruit Unified Sensor (1.1.15)
+
+  nano_every:
+    notes: Arduino Nano Every, wiring checks only (T1, T2)
+    fqbn: arduino:megaavr:nona4809
+    platforms:
+      - platform: arduino:megaavr (1.8.8)
+    libraries:
+      - Adafruit LSM6DS (4.7.4)
+      - Adafruit BusIO (1.17.4)
+      - Adafruit Unified Sensor (1.1.15)
+      - SD (1.3.0)
+
+default_profile: feather_c6

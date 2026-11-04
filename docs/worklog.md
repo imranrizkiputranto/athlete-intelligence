@@ -1,0 +1,36 @@
+# Worklog
+
+Dated record of what was built, decided and measured in this repo. Newest entry at the bottom. Rubric tags: T = technical set-up and DSP, I = integration, S = solution, R = reporting.
+
+## 2026-11-04 (Claude Code)
+
+**Built**
+- Repo scaffold (D1), git initialised locally on `main`, no remote, nothing pushed.
+- `firmware/bench_test`: one sketch with a serial menu for T1 (IMU), T2 (SD), T3 (500 Hz logging with dropped-sample count), T4 (battery). All pins in one CONFIG block. Compiles for both boards (below). Not yet run on hardware.
+- `docs/wiring.md`, `docs/test-plan.md` (T1 to T7 with pass criteria), `docs/decisions.md` (D1 to D7), `docs/ai-use.md`, `tools/build.sh`.
+
+**Compile results** (arduino-cli 1.5.1 bundled with the Arduino IDE, isolated install, esp32 core 3.3.12, arduino:megaavr 1.8.8, libraries as pinned in `sketch.yaml`)
+
+| Target | Flash | RAM (globals) | Warnings |
+| :--- | :--- | :--- | :--- |
+| Adafruit Feather ESP32-C6 (`CDCOnBoot=cdc`) | 377,350 B (28%) | 54,348 B (16%) | none |
+| Arduino Nano Every | 28,976 B (58%) | 1,370 B (22%) | none (core's own ATmega328 emulation notice only) |
+
+**Facts checked, and where** (T, I)
+- C6 Feather pins (I2C IO19/IO18, STEMMA power IO20, SPI IO21/22/23, LED 15, NeoPixel and Boot on IO9, MAX17048 at 0x36): Adafruit learn guide "adafruit-esp32-c6-feather", pinouts page; matches the core variant file `variants/adafruit_feather_esp32c6/pins_arduino.h` and `variant.cpp` (sets IO20 high in `initVariant`).
+- C6 has no native USB, only a built-in USB serial core: Adafruit guide overview page.
+- `Serial` maps to UART0 unless CDC on boot is enabled: esp32 core 3.3.12 `cores/esp32/HardwareSerial.h`. Board default is Disabled (`boards.txt`). Hence D7.
+- LSM6DSOX: WHO_AM_I register 0x0F reads 0x6C; default address 0x6A; STATUS 0x1E; gyro data from 0x22, accel from 0x28; available output rates 12.5 Hz to 6.66 kHz with 416 and 833 Hz either side of 500; scale 0.488 mg/LSB at ±16 g, 70 mdps/LSB at ±2000 dps; library enables block data update: Adafruit LSM6DS library 4.7.4 source (`Adafruit_LSM6DS.h`, `Adafruit_LSM6DSOX.h/.cpp`, `Adafruit_LSM6DS.cpp`).
+- MAX17048 API (`begin`, `cellVoltage`, `cellPercent`, `getICversion`), address 0x36: Adafruit MAX1704X 1.0.3 `Adafruit_MAX1704X.h`.
+- SD breakout: VIN 3 to 5 V, logic follows VIN; Arduino SD library: Adafruit "adafruit-spi-flash-sd-card" pinouts and Arduino pages.
+- ESP32-C6 strapping: GPIO9 selects boot mode (pull-up), GPIO8 must be high for the serial bootloader: Espressif esptool docs, "Boot mode selection" (ESP32-C6). Full datasheet table not read (D3 provisional).
+- Feather 3.3 V regulator is "500mA peak": Adafruit guide, power management page.
+
+**Not verified yet / open**
+- Nano Every pin numbers (background knowledge): check the board labels.
+- Gyro zero-rate threshold (0.05 rad/s) in T1 is a working value, not a datasheet figure.
+- D4: log at 500 Hz from 833 Hz ODR, or at native 833 Hz? Decide from T3.
+- Storage estimate update: 16-byte records give about 28.8 MB/h per pod at 500 Hz (2 GB ≈ 69 h), not the 21.6 MB/h in the project log, which left out timestamps.
+- Building for the C6 needs esp32 core 3.x; the Arduino IDE has 2.0.4 (used by Peek a Pika). Imran upgrades after 6 Nov. The core 3.3.12 install was several GB on disk (about 8 GB in my isolated test folder including downloaded archives).
+
+**Next:** Imran solders, wires and runs T1 to T4 (5 Nov or after the IDE upgrade); record results below with the commit hash.

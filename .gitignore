@@ -1,0 +1,31 @@
+# ---- Secrets: never commit. Copy the *.example templates and fill in locally. ----
+secrets.h
+.env
+.env.*
+!*.example
+
+# ---- Data: raw sensor files and personal health data stay out of git. ----
+# Only data/README.md is tracked. Decide case by case before publishing any data.
+data/*
+!data/README.md
+
+# ---- Build output ----
+build/
+*.bin
+*.elf
+*.hex
+*.map
+.arduino-data/
+
+# ---- Python ----
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+*.egg-info/
+
+# ---- Editors and OS ----
+.DS_Store
+.vscode/
+.idea/
