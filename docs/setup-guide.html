@@ -236,7 +236,7 @@
 <h2 id="s3">7. Stage 3: battery alone (T4)</h2>
 <p><strong>Goal:</strong> the battery connects the right way round and the Feather's fuel gauge reads it. Unplug USB and the SD breakout.</p>
 
-<div class="warn"><strong>Polarity check first.</strong> Adafruit warns that a battery plugged in the wrong way round can destroy the Feather. Pimoroni describes the lead only as "standard 2-pole JST", so check yours rather than assuming.
+<div class="warn"><strong>Polarity check first.</strong> Adafruit warns that a battery plugged in the wrong way round can destroy the Feather. Pimoroni's product page describes the lead only as a "standard 2-pole JST connector". The cell datasheet it links (PKCELL LP503035, 500 mAh) confirms a JST-PH plug (part JST-PHR-2P, which matches the Feather's JST-PH socket) with red and black leads, but labels the plug 反向插头, which reads as "reverse plug" (my translation). Treat that as a reason to measure, not assume.
 <ol style="margin:6px 0 0">
   <li>On the Feather, find the 2-pin battery socket beside the USB-C port. From Adafruit's board file, the <strong>+ (VBAT) contact is the one further from the USB-C port</strong>; the other is GND. Adafruit's pin diagram shows the red wire on that side, and a small <strong>+</strong> is printed beside the socket.</li>
   <li>Multimeter on DC volts. Touch the red probe to the battery plug's contact that will sit in the + side, and the black probe to the other. A positive reading (about 3.6 to 4.2 V) means the plug is the right way round. A negative reading means the plug is wired the opposite way: <strong>do not plug it in</strong>, ask first.</li>
@@ -309,6 +309,7 @@
 <tr><td>SD VIN 3 to 5 V, logic follows VIN, 3V3 is an output</td><td>Adafruit learn guide "Adafruit SPI Flash SD Card", Pinouts page</td></tr>
 <tr><td>Boot mode: GPIO9 low at reset enters the bootloader; GPIO8 strapping</td><td>Espressif esptool documentation, "Boot mode selection" (ESP32-C6)</td></tr>
 <tr><td>USB CDC On Boot needed for Serial over USB</td><td>esp32 core 3.3.12, <code>cores/esp32/HardwareSerial.h</code> and <code>boards.txt</code></td></tr>
+<tr><td>Battery: JST-PH plug (JST-PHR-2P), red and black leads, 3.0 V discharge cut-off, protection trips at 2.4 V, max charge 500 mA, max continuous discharge 750 mA</td><td>PKCELL LP503035 500 mAh specification (linked from the Pimoroni BAT0003 product page), pp.2, 7, 8</td></tr>
 <tr><td>Breadboard strip layout; multimeter polarity method</td><td>Background knowledge (general electronics practice), not from a cited source</td></tr>
 </table></div>
 
