@@ -34,3 +34,20 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Building for the C6 needs esp32 core 3.x; the Arduino IDE has 2.0.4 (used by Peek a Pika). Imran upgrades after 6 Nov. The core 3.3.12 install was several GB on disk (about 8 GB in my isolated test folder including downloaded archives).
 
 **Next:** Imran solders, wires and runs T1 to T4 (5 Nov or after the IDE upgrade); record results below with the commit hash.
+
+## 2026-11-05 (Claude Code)
+
+**Feather pod 1: chip check after header soldering** (I)
+- Imran soldered the Feather headers (first time; worried about heat damage).
+- Read-only check with Espressif esptool 5.6.0 (`flash-id`, isolated install, nothing written to the board) over USB, port `/dev/cu.usbmodem14201`, USB only, nothing else wired.
+- Result: chip answered. ESP32-C6FH4 (QFN32) revision v0.2; Wi-Fi 6, BLE 5, 802.15.4, single core + LP core, 160 MHz; embedded flash 4 MB detected; 40 MHz crystal; USB mode USB-Serial/JTAG (consistent with D7).
+- Conclusion: chip, USB link, power and flash work. The header solder joints are not tested by this; T2 (SD on six header pins) tests them.
+
+## 2026-11-06 (Claude Code)
+
+**Bench setup guide** (R, I)
+- Wrote `docs/setup-guide.html`: stage-by-stage breadboard guide (Feather alone, IMU alone, SD alone, battery alone, all together) with drawn-to-pitch pin diagrams, pass criteria, troubleshooting and a results table.
+- Pin orders and printed labels verified from Adafruit's own design files: Feather ESP32-C6 `.brd` and PrettyPins 2 diagram; LSM6DSOX `.brd`; SPI Flash SD Card `.brd` (GitHub, adafruit/*-PCB repos). Feather prints `3V`, `GND`, `SCK`, `MO`, `MI`, `IO7`, `SCL`, `SDA`. IMU main header: VIN, 3Vo, GND, SCL, SDA, DO, CS, I1, I2. SD header: VIN, 3V3, GND, SCK, MISO, MOSI, CS.
+- Battery socket: pad 2 = VBAT (+), pad 1 = GND; the + contact is the one further from the USB-C port (board file). Pimoroni's battery page could not be re-read (HTTP 429), so polarity must still be checked with a multimeter.
+- Noted: one 12-pin label is printed "12" on the top layer but the net is IO14 (board file and pin diagram); unused.
+- `docs/wiring.md` updated to the printed labels (3V, MO, MI) and to point at the guide.

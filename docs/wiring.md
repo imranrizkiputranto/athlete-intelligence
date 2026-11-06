@@ -1,5 +1,7 @@
 # Wiring
 
+Step-by-step breadboard guide with diagrams: `docs/setup-guide.html`. Feather labels below are as printed on the board (Adafruit board file, 6 Nov).
+
 Pin numbers here must match the CONFIG block at the top of `firmware/bench_test/bench_test.ino`. If you change one, change both and note it in `docs/worklog.md`.
 
 **Do all wiring with the USB cable and battery unplugged.**
@@ -12,7 +14,7 @@ Pin numbers here must match the CONFIG block at the top of `firmware/bench_test/
    (SDA IO19, SCL IO18, 3V3, GND, power switched by IO20)
 
   ESP32-C6 Feather  ---- 6 wires ---->  SPI Flash SD (XTSD 2 GB)
-   3V3 -> VIN, GND -> GND, IO21 -> SCK, IO22 -> MOSI, IO23 -> MISO, IO7 -> CS
+   3V -> VIN, GND -> GND, SCK -> SCK, MO -> MOSI, MI -> MISO, IO7 -> CS
 
   500 mAh LiPo  -> JST-PH battery socket (CHECK POLARITY FIRST)
 ```
@@ -30,12 +32,12 @@ IMU address is 0x6A by default (0x6B if the ADR jumper is bridged). The board ac
 
 | Feather pin | SD breakout pin | Wire colour (suggested) |
 | :--- | :--- | :--- |
-| 3V3 | VIN | red |
+| 3V | VIN | red |
 | GND | GND | black |
 | SCK (IO21) | SCK | yellow |
-| MO / MOSI (IO22) | MOSI | blue |
-| MI / MISO (IO23) | MISO | green |
-| IO7 | CS | white |
+| MO (IO22, MOSI) | MOSI | blue |
+| MI (IO23, MISO) | MISO | green |
+| IO7 | CS | purple |
 
 The breakout's logic level follows VIN, so powering it from 3V3 gives 3.3 V logic, matching the ESP32-C6. Leave the breakout's own 3V3 output pin unconnected.
 

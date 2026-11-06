@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pod Bench Setup</title>
+<!--
+  Bench setup guide for one running pod: ESP32-C6 Feather, LSM6DSOX IMU,
+  SPI Flash SD (XTSD 2 GB), 500 mAh LiPo. Self-contained: no network needed.
+  Pin orders are taken from Adafruit's own board files (see "Sources").
+  Written by Claude Code (AI), 2026-11-06. See docs/ai-use.md.
+-->
+<style>
+  :root {
+    --bg: #fbfaf7; --fg: #1d1d1b; --muted: #5e5c57; --card: #ffffff; --line: #dedbd3;
+    --accent: #1f5f8b; --warn-bg: #fff4e0; --warn-line: #e0a040; --ok-bg: #eaf5ec; --ok-line: #4f9a5f;
+    --board: #1f1f24; --board-fg: #f2f2f2; --pin: #d9b44a; --pin-used: #ffd84a; --pcb2: #5b3a8c;
+    --w-red: #d62f2f; --w-black: #2b2b2b; --w-yellow: #c9a400; --w-blue: #2563c9;
+    --w-green: #23944a; --w-purple: #8a3fd1; --w-white: #8b8b8b;
+    --code-bg: #f1efe9;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #17181b; --fg: #ececea; --muted: #a7a59f; --card: #202226; --line: #34363c;
+      --accent: #6fb2e3; --warn-bg: #3a2d16; --warn-line: #c88a2a; --ok-bg: #1d3323; --ok-line: #4f9a5f;
+      --board: #0d0d10; --board-fg: #f2f2f2; --w-black: #9a9a9a; --w-white: #d0d0d0; --code-bg: #2a2c31;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #17181b; --fg: #ececea; --muted: #a7a59f; --card: #202226; --line: #34363c;
+    --accent: #6fb2e3; --warn-bg: #3a2d16; --warn-line: #c88a2a; --ok-bg: #1d3323; --ok-line: #4f9a5f;
+    --board: #0d0d10; --board-fg: #f2f2f2; --w-black: #9a9a9a; --w-white: #d0d0d0; --code-bg: #2a2c31;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.8rem; margin: 0 0 4px; }
+  h2 { font-size: 1.3rem; margin: 40px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.05rem; margin: 22px 0 6px; }
+  p, li { max-width: 72ch; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  a { color: var(--accent); }
+  code, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em;
+              background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code-bg); padding: 10px 12px; border-radius: 8px; overflow-x: auto; font-size: 0.85rem; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 0.93rem; }
+  th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: var(--card); }
+  .scroll { overflow-x: auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin: 12px 0; }
+  .warn { background: var(--warn-bg); border-left: 4px solid var(--warn-line); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+  .ok { background: var(--ok-bg); border-left: 4px solid var(--ok-line); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+  .toc { columns: 2; column-gap: 24px; padding-left: 18px; }
+  @media (max-width: 600px) { .toc { columns: 1; } }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -1px; margin-right: 6px; border: 1px solid var(--line); }
+  figure { margin: 12px 0; }
+  figure svg { width: 100%; height: auto; display: block; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+  ol.steps > li { margin-bottom: 6px; }
+  .check { list-style: none; padding-left: 0; }
+  .check li::before { content: "\2610\00a0"; }
+  .tag { display: inline-block; font-size: 0.75rem; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); }
+  @media print {
+    body { background: #fff; color: #000; }
+    h2 { break-before: page; }
+    figure svg { border: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Running pod: bench setup and component tests</h1>
+<p class="sub">Load-Aware Run Coach, DESE71003 Sensing and IoT. One pod: Adafruit ESP32-C6 Feather, LSM6DSOX 6-DoF IMU, SPI Flash SD Card (XTSD 2 GB), 500 mAh LiPo. Firmware: <code>firmware/bench_test</code>. Last updated 6 Nov 2026.</p>
+
+<div class="card">
+<strong>How to use this guide.</strong> Test each part on its own first, then all together. Each stage adds exactly one component, so if something fails you know which part (or which wires) to look at. Record every result, pass or fail, in <code>docs/worklog.md</code>.
+<ol class="toc">
+  <li><a href="#before">Before you start</a></li>
+  <li><a href="#software">Install and upload the sketch</a></li>
+  <li><a href="#pins">Pin reference (verified)</a></li>
+  <li><a href="#s0">Stage 0: Feather alone</a></li>
+  <li><a href="#s1">Stage 1: IMU alone (T1)</a></li>
+  <li><a href="#s2">Stage 2: SD chip alone (T2)</a></li>
+  <li><a href="#s3">Stage 3: battery alone (T4)</a></li>
+  <li><a href="#s4">Stage 4: everything together (T3)</a></li>
+  <li><a href="#trouble">Troubleshooting</a></li>
+  <li><a href="#record">Results record</a></li>
+  <li><a href="#sources">Sources</a></li>
+</ol>
+</div>
+
+<!-- ===================================================================== -->
+<h2 id="before">1. Before you start</h2>
+
+<h3>What you need</h3>
+<ul>
+  <li>The Feather, IMU and SD breakout, all with headers soldered</li>
+  <li>The 50 mm STEMMA QT (JST-SH 4-pin) cable</li>
+  <li>The 500 mAh LiPo</li>
+  <li>A breadboard (full or half size) and about 6 male-to-male jumper wires, ideally in 6 colours</li>
+  <li>A USB-C data cable (the one that showed <code>/dev/cu.usbmodem14201</code> on 5 Nov)</li>
+  <li>A multimeter, for the battery polarity check (borrow one from the ACE workshop if needed)</li>
+</ul>
+
+<h3>Rules for every stage</h3>
+<div class="warn">
+<ul style="margin:0">
+  <li><strong>Unplug USB and the battery before changing any wire.</strong> Plug back in only after checking the wiring against the table.</li>
+  <li><strong>Never connect 3V to GND.</strong> That is the one wiring mistake that can damage the board. Swapping data wires (for example MOSI and MISO) does no harm; the test just fails.</li>
+  <li><strong>Use only the Feather's 3V pin for powering the breakouts</strong> in this guide, not USB or BAT, so every chip sees 3.3 V logic.</li>
+  <li>After plugging in, touch the Feather's main chip after 10 seconds. Warm is normal. Hot means unplug at once and recheck the wiring.</li>
+</ul>
+</div>
+
+<h3>Putting the Feather on the breadboard</h3>
+<p>Lay the Feather along the breadboard so that its two header rows sit on <strong>opposite sides of the centre gap</strong>. The two rows are 8 holes apart (20.32 mm, from Adafruit's board file), so each header ends up in its own half with a free hole or two beside every pin for a jumper wire. Each short 5-hole strip on a breadboard is connected internally, so a wire pushed into the same strip as a pin is connected to that pin.</p>
+<p>Put the breakout you are testing on the same breadboard, clear of the Feather, with its single header row running along the breadboard so that <strong>each pin lands in its own strip</strong>. If two pins share a strip they are shorted together.</p>
+
+<!-- ===================================================================== -->
+<h2 id="software">2. Install and upload the sketch</h2>
+
+<p>The sketch is written and compiles without warnings for the Feather (esp32 core 3.3.12). It has not yet run on real hardware, which is what this guide is for.</p>
+
+<div class="warn"><strong>Peek a Pika.</strong> Your Arduino IDE currently has esp32 core 2.0.4, which cannot build for the ESP32-C6. Upgrading the core to 3.3.12 replaces 2.0.4 for every sketch in the IDE, including Peek a Pika. You planned to upgrade after Peek a Pika's 6 Nov demo; do it only once that project no longer needs 2.0.4.</div>
+
+<h3>One-time install (Arduino IDE 2)</h3>
+<ol class="steps">
+  <li>Arduino IDE &rarr; Settings &rarr; <em>Additional boards manager URLs</em>: make sure it contains<br><code>https://espressif.github.io/arduino-esp32/package_esp32_index.json</code></li>
+  <li>Boards Manager: search <em>esp32</em>, choose <strong>esp32 by Espressif Systems</strong>, select version <strong>3.3.12</strong>, Install.</li>
+  <li>Library Manager: install <strong>Adafruit LSM6DS</strong> (4.7.4) and <strong>Adafruit MAX1704X</strong> (1.0.3). Click "Install all" when it offers the dependencies (Adafruit BusIO, Adafruit Unified Sensor). The SD library comes with the esp32 core.</li>
+</ol>
+
+<h3>Every upload</h3>
+<ol class="steps">
+  <li>Open <code>running-pod/firmware/bench_test/bench_test.ino</code>.</li>
+  <li>Tools &rarr; Board &rarr; esp32 &rarr; <strong>Adafruit Feather ESP32-C6</strong>.</li>
+  <li>Tools &rarr; <strong>USB CDC On Boot: Enabled</strong>. <span class="tag">required</span> Without this the Serial Monitor stays blank, because the sketch's output goes to the TX/RX pins instead of USB (esp32 core <code>HardwareSerial.h</code>; this board's default is Disabled).</li>
+  <li>Tools &rarr; Port: <code>/dev/cu.usbmodem…</code> (14201 on 5 Nov; the number can change).</li>
+  <li>Click Upload. It should finish with "Hard resetting via RTS pin".</li>
+  <li>Open the Serial Monitor, set <strong>115200 baud</strong>. Type <kbd>h</kbd> and press Enter to see the menu.</li>
+</ol>
+<p><strong>If the upload cannot connect:</strong> hold the <strong>Boot</strong> button, press and release <strong>Reset</strong>, then release Boot. This starts the chip's built-in bootloader (Espressif: GPIO9 low at reset selects download mode; Adafruit: the Boot button is on IO9). Upload again, then press Reset once to run the sketch.</p>
+
+<h3>Menu commands</h3>
+<div class="scroll"><table>
+<tr><th>Type</th><th>Test</th><th>Needs</th></tr>
+<tr><td><kbd>1</kbd></td><td>T1: I2C scan, IMU identity, 5 s of readings</td><td>IMU</td></tr>
+<tr><td><kbd>2</kbd></td><td>T2: SD mount, 4 KB write and read-back, 1 MB write speed</td><td>SD breakout</td></tr>
+<tr><td><kbd>4</kbd></td><td>T4: battery voltage and percentage (MAX17048, built into the Feather)</td><td>Battery</td></tr>
+<tr><td><kbd>3</kbd></td><td>T3: 60 s of 6-channel logging at 500 Hz to the SD chip, with missed-sample count</td><td>IMU and SD</td></tr>
+<tr><td><kbd>a</kbd></td><td>T1, T2, T4, then T3, with a summary</td><td>Everything</td></tr>
+</table></div>
+
+<!-- ===================================================================== -->
+<h2 id="pins">3. Pin reference (verified)</h2>
+
+<p>Pin orders below were read from Adafruit's published board design files (EAGLE <code>.brd</code>) and the Feather's official pin diagram, not from photos or memory. Labels are as printed on the top of each board. Diagrams are drawn to the real 2.54 mm pin spacing, USB end on the left.</p>
+
+<h3>Adafruit ESP32-C6 Feather</h3>
+<figure><svg id="fig-feather" viewBox="0 0 520 300" role="img" aria-label="Feather header pin order"></svg>
+<figcaption>Feather from above, USB-C on the left. Highlighted pins are the ones this project uses.</figcaption></figure>
+
+<div class="scroll"><table>
+<tr><th>Printed label</th><th>GPIO</th><th>Header</th><th>Used for</th></tr>
+<tr><td>3V</td><td>3.3 V output (500 mA peak)</td><td>16-pin, 2nd and 3rd from USB end</td><td>Power for the breakouts</td></tr>
+<tr><td>GND</td><td>ground</td><td>16-pin, 4th from USB end</td><td>Ground for the breakouts</td></tr>
+<tr><td>SCK</td><td>IO21</td><td>16-pin, 11th</td><td>SD: SPI clock</td></tr>
+<tr><td>MO</td><td>IO22 (MOSI)</td><td>16-pin, 12th</td><td>SD: data to the SD chip</td></tr>
+<tr><td>MI</td><td>IO23 (MISO)</td><td>16-pin, 13th</td><td>SD: data from the SD chip</td></tr>
+<tr><td>IO7</td><td>IO7</td><td>12-pin, 8th from the BAT end</td><td>SD: chip select (CS)</td></tr>
+<tr><td>SCL</td><td>IO18</td><td>12-pin, 11th</td><td>IMU (only if wired by header instead of STEMMA QT)</td></tr>
+<tr><td>SDA</td><td>IO19</td><td>12-pin, 12th (last)</td><td>IMU (only if wired by header instead of STEMMA QT)</td></tr>
+<tr><td>STEMMA QT socket</td><td>GND, 3.3 V (switched by IO20), SDA, SCL</td><td>4-pin socket on the board</td><td>IMU (recommended route)</td></tr>
+<tr><td>Battery socket (JST-PH 2-pin)</td><td>VBAT and GND</td><td>beside the USB-C port</td><td>LiPo</td></tr>
+</table></div>
+<p style="font-size:0.9rem;color:var(--muted)">Not used: IO9 (Boot button and NeoPixel), 15 (red LED), IO8 (boot strapping pin), RX and TX. One 12-pin label is printed "12" on the top of the board but the board file and pin diagram both name it IO14; this project does not use it.</p>
+
+<h3>LSM6DSOX IMU breakout</h3>
+<figure><svg id="fig-imu" viewBox="0 0 520 150" role="img" aria-label="IMU header pin order"></svg>
+<figcaption>Main 9-pin header, in board order. The 5-pin auxiliary header on the other edge (SCX, SDX, CS, DO, GND) is not used.</figcaption></figure>
+<p>VIN takes 3 to 5 V; SCL and SDA are level shifted with 10 kΩ pull-ups; default I2C address 0x6A, or 0x6B if the address jumper on the back is bridged (Adafruit pinouts page). For I2C use only VIN, GND, SCL, SDA. Leave 3Vo, DO, CS, I1, I2 unconnected.</p>
+
+<h3>SPI Flash SD Card breakout (XTSD 2 GB)</h3>
+<figure><svg id="fig-sd" viewBox="0 0 520 150" role="img" aria-label="SD breakout header pin order"></svg>
+<figcaption>7-pin header, in board order.</figcaption></figure>
+<p>VIN takes 3 to 5 V and all pins use the logic level on VIN, so powering it from the Feather's 3V gives 3.3 V logic (Adafruit pinouts page). <strong>Leave the 3V3 pin unconnected</strong>: it is the breakout's own regulator output, not an input.</p>
+
+<!-- ===================================================================== -->
+<h2 id="s0">4. Stage 0: Feather alone</h2>
+<p><strong>Goal:</strong> the board runs the sketch and talks over USB. <strong>Already done on 5 Nov:</strong> esptool identified the chip (ESP32-C6, 4 MB flash), so the chip, USB and flash work.</p>
+<ol class="steps">
+  <li>Nothing connected to the Feather except USB-C. Not even the battery.</li>
+  <li>Upload the sketch (section 2) and open the Serial Monitor at 115200.</li>
+  <li>Type <kbd>h</kbd>.</li>
+</ol>
+<div class="ok"><strong>Pass:</strong> the monitor prints <code>bench_test v0.1 (2026-11-04)</code>, <code>Board: Adafruit ESP32-C6 Feather</code> and the command list.</div>
+<p>Optional: type <kbd>1</kbd> with nothing attached. The I2C scan should list <strong>no IMU at 0x6A</strong>, which proves later readings come from the IMU and not from something else. It may list 0x36, which is the Feather's own battery monitor.</p>
+
+<!-- ===================================================================== -->
+<h2 id="s1">5. Stage 1: IMU alone (T1)</h2>
+<p><strong>Goal:</strong> the IMU answers at 0x6A and reads gravity. Unplug USB first.</p>
+
+<h3>Option A (recommended): STEMMA QT cable, no breadboard</h3>
+<p>Plug the 50 mm cable into the Feather's STEMMA QT socket and into either STEMMA QT socket on the IMU. The plugs are keyed, so they only fit one way. This route does not use any of your soldered header pins, so it isolates the IMU from your soldering.</p>
+
+<h3>Option B: header pins on the breadboard</h3>
+<p>Use this to check the IMU's header solder joints, or if the cable is missing. Do not use the cable and the wires at the same time.</p>
+<figure><svg id="fig-s1" viewBox="0 0 600 500" role="img" aria-label="IMU wiring by header"></svg>
+<figcaption>Stage 1 option B. Wire colours are suggestions; any colours work if the ends are right.</figcaption></figure>
+<div class="scroll"><table id="tbl-s1"></table></div>
+
+<h3>Run</h3>
+<ol class="steps">
+  <li>Plug in USB, open the monitor, lay the IMU flat and still, type <kbd>1</kbd>.</li>
+  <li>Then rest the IMU on each of its other 5 faces and type <kbd>1</kbd> each time (6 orientations in total).</li>
+</ol>
+<div class="ok"><strong>Pass:</strong> <code>device at 0x6A</code> in the scan; <code>WHO_AM_I at 0x6A = 0x6C (LSM6DSOX, correct)</code>; magnitude between 9.31 and 10.31 m/s² in every orientation, with about +9.8 or -9.8 on the axis pointing up or down; each gyro mean under 0.05 rad/s. The sketch prints <code>T1 (this orientation): PASS</code>.</div>
+
+<!-- ===================================================================== -->
+<h2 id="s2">6. Stage 2: SD chip alone (T2)</h2>
+<p><strong>Goal:</strong> the SD chip mounts, stores data correctly and writes fast enough. This stage also tests six of your Feather header joints. Unplug USB and remove the IMU.</p>
+<figure><svg id="fig-s2" viewBox="0 0 600 500" role="img" aria-label="SD wiring"></svg>
+<figcaption>Stage 2. Six wires. The breakout's 3V3 pin stays empty.</figcaption></figure>
+<div class="scroll"><table id="tbl-s2"></table></div>
+<p>CS on IO7 is our choice, not an Adafruit requirement (decision D3 in <code>docs/decisions.md</code>). If T2 cannot mount after the checks in Troubleshooting, the fallback is IO0: move the CS wire to IO0 and change <code>PIN_SD_CS</code> to 0 in the sketch's CONFIG block.</p>
+
+<h3>Run</h3>
+<ol class="steps">
+  <li>Plug in USB, open the monitor, type <kbd>2</kbd>.</li>
+</ol>
+<div class="ok"><strong>Pass:</strong> <code>Mounted.</code>; card size about 1,900 MB (a 2 GB chip formatted FAT); <code>Read back 4096 bytes, mismatches: 0</code>; write speed at least 100 KB/s. Note the "Longest single block write" in ms: it matters for T3.</div>
+
+<!-- ===================================================================== -->
+<h2 id="s3">7. Stage 3: battery alone (T4)</h2>
+<p><strong>Goal:</strong> the battery connects the right way round and the Feather's fuel gauge reads it. Unplug USB and the SD breakout.</p>
+
+<div class="warn"><strong>Polarity check first.</strong> Adafruit warns that a battery plugged in the wrong way round can destroy the Feather. Pimoroni describes the lead only as "standard 2-pole JST", so check yours rather than assuming.
+<ol style="margin:6px 0 0">
+  <li>On the Feather, find the 2-pin battery socket beside the USB-C port. From Adafruit's board file, the <strong>+ (VBAT) contact is the one further from the USB-C port</strong>; the other is GND. Adafruit's pin diagram shows the red wire on that side, and a small <strong>+</strong> is printed beside the socket.</li>
+  <li>Multimeter on DC volts. Touch the red probe to the battery plug's contact that will sit in the + side, and the black probe to the other. A positive reading (about 3.6 to 4.2 V) means the plug is the right way round. A negative reading means the plug is wired the opposite way: <strong>do not plug it in</strong>, ask first.</li>
+  <li>Also check the red wire of the battery lead lines up with the + side.</li>
+</ol></div>
+<figure><svg id="fig-s3" viewBox="0 0 520 330" role="img" aria-label="Battery socket polarity"></svg>
+<figcaption>Battery socket polarity, from the Feather board file (socket pad 2 = VBAT, pad 1 = GND).</figcaption></figure>
+
+<h3>Run</h3>
+<ol class="steps">
+  <li>Plug in the battery (after the check). Then plug in USB; the yellow CHG LED lights while charging (Adafruit).</li>
+  <li>Type <kbd>4</kbd>.</li>
+  <li>Unplug USB, measure the battery voltage with the multimeter, plug USB back in and type <kbd>4</kbd> again to compare. (While on USB the reading includes charging.)</li>
+</ol>
+<div class="ok"><strong>Pass:</strong> <code>MAX17048 found</code>; voltage between 3.0 and 4.3 V and within 0.05 V of the multimeter; percentage between 0 and 100. The percentage can take a few minutes to settle after power-up.</div>
+
+<!-- ===================================================================== -->
+<h2 id="s4">8. Stage 4: everything together (T3)</h2>
+<p><strong>Goal:</strong> the full pod logs 6 channels at 500 Hz for 60 s without losing a sample. Unplug USB and battery, then connect: IMU by the STEMMA QT cable (option A), SD exactly as Stage 2, battery as Stage 3.</p>
+<figure><svg id="fig-s4" viewBox="0 0 600 500" role="img" aria-label="Full pod wiring"></svg>
+<figcaption>Stage 4: SD wired as Stage 2; IMU on the STEMMA QT cable (dashed); battery in its socket.</figcaption></figure>
+
+<h3>Run</h3>
+<ol class="steps">
+  <li>Plug in USB, open the monitor, type <kbd>a</kbd>. It runs T1, T2, T4, then T3 (about 75 s in total) and prints a summary.</li>
+  <li>The red LED (15) stays on while T3 is logging. Progress prints every 10 s.</li>
+  <li>Copy the whole monitor output into <code>docs/worklog.md</code> (or paste it to Claude).</li>
+</ol>
+<div class="ok"><strong>T3 pass:</strong> missed ticks 0, ring overflows 0, I2C errors 0; achieved rate 500 ± 0.5 Hz; file records equal samples captured; gaps over 3 ms 0; ring high-water under 1024 of 2048.</div>
+<p>Once 60 s passes, run the 10-minute version: set <code>T3_DURATION_S</code> to 600 in the CONFIG block, upload, type <kbd>3</kbd>.</p>
+
+<!-- ===================================================================== -->
+<h2 id="trouble">9. Troubleshooting</h2>
+<div class="scroll"><table>
+<tr><th>Symptom</th><th>Most likely cause</th><th>Try</th></tr>
+<tr><td>Serial Monitor blank after upload</td><td>USB CDC On Boot is Disabled; or wrong baud</td><td>Tools &rarr; USB CDC On Boot: Enabled, upload again; set 115200; press Reset</td></tr>
+<tr><td>Upload says it cannot connect</td><td>Chip not in bootloader; cable is charge-only</td><td>Boot + Reset sequence (section 2); use the cable from 5 Nov</td></tr>
+<tr><td>T1: no device at 0x6A</td><td>Cable not seated; header wiring (option B) swapped or loose</td><td>Reseat the STEMMA QT cable; check SCL to SCL and SDA to SDA; try option A to rule out solder joints</td></tr>
+<tr><td>T1: device at 0x6B instead</td><td>Address jumper on the IMU's back bridged</td><td>Change <code>IMU_ADDR</code> to 0x6B, or clear the bridge</td></tr>
+<tr><td>T1: magnitude far from 9.8</td><td>Board moving during the 5 s; IMU loose on a wire</td><td>Hold it flat on the table and rerun</td></tr>
+<tr><td>T2: Mount FAILED</td><td>A swapped or loose SPI wire; weak solder joint on SCK, MO, MI, IO7, 3V or GND</td><td>Check each wire end against the table; reseat; lower <code>SD_SPI_HZ</code> to 4000000; reflow the joints on those 6 Feather pins; last, try CS on IO0</td></tr>
+<tr><td>T2: mismatches above 0</td><td>Intermittent contact or SPI too fast</td><td>Lower <code>SD_SPI_HZ</code>; shorten the wires</td></tr>
+<tr><td>T4: MAX17048 not found / implausible voltage</td><td>Battery not connected (the gauge runs from the battery)</td><td>Plug the battery in, then rerun</td></tr>
+<tr><td>T3: missed ticks or ring overflows</td><td>SD write stalls longer than the buffer</td><td>Record the numbers; do not change code yet. Paste the output to Claude: decision D4/D5 depends on it</td></tr>
+<tr><td>Feather hot to the touch</td><td>A short, usually 3V to GND</td><td>Unplug at once; recheck wiring and look for solder bridges</td></tr>
+</table></div>
+
+<!-- ===================================================================== -->
+<h2 id="record">10. Results record</h2>
+<p>Print this table or copy it into <code>docs/worklog.md</code>. Note the git commit of the firmware (<code>git log --oneline -1</code>).</p>
+<div class="scroll"><table>
+<tr><th>Stage</th><th>Date</th><th>Pod</th><th>Key numbers</th><th>Pass/fail</th></tr>
+<tr><td>0 Feather alone</td><td></td><td></td><td>banner shown?</td><td></td></tr>
+<tr><td>1 IMU (T1), 6 faces</td><td></td><td></td><td>WHO_AM_I; magnitude per face; gyro means</td><td></td></tr>
+<tr><td>2 SD (T2)</td><td></td><td></td><td>size MB; mismatches; KB/s; longest write ms</td><td></td></tr>
+<tr><td>3 Battery (T4)</td><td></td><td></td><td>chip V; multimeter V; %</td><td></td></tr>
+<tr><td>4 Together (T3, 60 s)</td><td></td><td></td><td>missed; overflows; Hz; high-water; longest write</td><td></td></tr>
+<tr><td>4 Together (T3, 600 s)</td><td></td><td></td><td>same</td><td></td></tr>
+</table></div>
+
+<!-- ===================================================================== -->
+<h2 id="sources">11. Sources</h2>
+<div class="scroll"><table>
+<tr><th>Fact</th><th>Source (read 4 to 6 Nov 2026)</th></tr>
+<tr><td>Feather header order and printed labels; battery socket pads (pad 2 VBAT, pad 1 GND); STEMMA QT socket pins</td><td>Adafruit, <em>Adafruit Feather ESP32-C6.brd</em> (EAGLE board file) and <em>PrettyPins 2</em> pin diagram, github.com/adafruit/Adafruit-ESP32-C6-Feather-PCB</td></tr>
+<tr><td>Feather pin functions (I2C IO19/IO18, IO20 power, SPI IO21/22/23, LED 15, IO9 Boot and NeoPixel, MAX17048 at 0x36, 3.3V 500 mA peak, CHG LED)</td><td>Adafruit learn guide "Adafruit ESP32-C6 Feather": Pinouts and Power Management pages; esp32 core 3.3.12 <code>variants/adafruit_feather_esp32c6</code></td></tr>
+<tr><td>IMU header order and labels (VIN, 3Vo, GND, SCL, SDA, DO, CS, I1, I2)</td><td>Adafruit, <em>Adafruit_LSM6DSOX.brd</em>, github.com/adafruit/Adafruit-LSM6DSOX-PCB</td></tr>
+<tr><td>IMU VIN 3 to 5 V, level shifting, 10 kΩ pull-ups, 0x6A/0x6B</td><td>Adafruit learn guide "LSM6DSOX and ISM330DHC 6-DoF IMU", Pinouts page</td></tr>
+<tr><td>SD header order and labels (VIN, 3V3, GND, SCK, MISO, MOSI, CS)</td><td>Adafruit, <em>Adafruit SPI Flash SD Card.brd</em>, github.com/adafruit/Adafruit-SPI-Flash-SD-Card-PCB</td></tr>
+<tr><td>SD VIN 3 to 5 V, logic follows VIN, 3V3 is an output</td><td>Adafruit learn guide "Adafruit SPI Flash SD Card", Pinouts page</td></tr>
+<tr><td>Boot mode: GPIO9 low at reset enters the bootloader; GPIO8 strapping</td><td>Espressif esptool documentation, "Boot mode selection" (ESP32-C6)</td></tr>
+<tr><td>USB CDC On Boot needed for Serial over USB</td><td>esp32 core 3.3.12, <code>cores/esp32/HardwareSerial.h</code> and <code>boards.txt</code></td></tr>
+<tr><td>Breadboard strip layout; multimeter polarity method</td><td>Background knowledge (general electronics practice), not from a cited source</td></tr>
+</table></div>
+
+</main>
+
+<script>
+/* Draws the pin diagrams from the pin lists below. Pin orders come from the
+   Adafruit board files (see Sources); edit the lists, not the drawings. */
+(function () {
+  const NS = "http://www.w3.org/2000/svg";
+  const P = 26;                       // px per 2.54 mm pin pitch
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+  // Feather, USB on the left. Index = position from the USB end (2.54 mm steps).
+  const FEATHER_BOTTOM = ["RST","3V","3V","GND","A0","A1","A2","A3","A4","A5","SCK","MO","MI","RX","TX","IO9"];
+  const FEATHER_TOP    = [null,null,null,null,"BAT","EN","USB","15","IO14","IO0","IO8","IO7","IO6","IO5","SCL","SDA"];
+  const IMU = ["VIN","3Vo","GND","SCL","SDA","DO","CS","I1","I2"];
+  const SD  = ["VIN","3V3","GND","SCK","MISO","MOSI","CS"];
+
+  const W = {
+    red: "--w-red", black: "--w-black", yellow: "--w-yellow", blue: "--w-blue",
+    green: "--w-green", purple: "--w-purple", white: "--w-white"
+  };
+
+  function el(svg, tag, attrs, text) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text !== undefined) e.textContent = text;
+    svg.appendChild(e);
+    return e;
+  }
+
+  // Feather drawing. Returns a lookup of pin label -> {x, y, row}.
+  function drawFeather(svg, ox, oy, used) {
+    const w = 16 * P + 18, h = 8 * P + 40;
+    el(svg, "rect", { x: ox - 30, y: oy, width: w + 12, height: h, rx: 10, fill: css("--board") });
+    // USB-C plug on the left edge
+    el(svg, "rect", { x: ox - 42, y: oy + h / 2 - 16, width: 26, height: 32, rx: 5, fill: "#9aa0a6" });
+    el(svg, "text", { x: ox - 29, y: oy + h / 2 + 46, "text-anchor": "middle", "font-size": 10, fill: css("--muted") }, "USB-C");
+    // battery socket (JST-PH) near the USB end, top side
+    el(svg, "rect", { x: ox + 6, y: oy + 34, width: 44, height: 26, rx: 3, fill: "#e8e8e8" });
+    el(svg, "text", { x: ox + 28, y: oy + 76, "text-anchor": "middle", "font-size": 9, fill: css("--board-fg") }, "battery");
+    el(svg, "text", { x: ox + 42, y: oy + 30, "text-anchor": "middle", "font-size": 12, "font-weight": 700, fill: css("--w-red") }, "+");
+    // STEMMA QT socket
+    el(svg, "rect", { x: ox + 4 * P, y: oy + h / 2 - 12, width: 34, height: 24, rx: 3, fill: "#e8e8e8" });
+    el(svg, "text", { x: ox + 4 * P + 17, y: oy + h / 2 + 26, "text-anchor": "middle", "font-size": 9, fill: css("--board-fg") }, "STEMMA QT");
+    el(svg, "text", { x: ox + 10 * P, y: oy + h / 2 + 4, "text-anchor": "middle", "font-size": 13, fill: css("--board-fg"), "font-weight": 600 }, "ESP32-C6 Feather");
+
+    const map = {};
+    const rows = [[FEATHER_TOP, oy + 18, -1], [FEATHER_BOTTOM, oy + h - 18, 1]];
+    rows.forEach(([list, y, side]) => {
+      list.forEach((lab, i) => {
+        if (!lab) return;
+        const x = ox + i * P;
+        const on = used.includes(lab);
+        el(svg, "rect", { x: x - 6, y: y - 6, width: 12, height: 12, rx: 2,
+                          fill: on ? css("--pin-used") : css("--pin"), stroke: on ? css("--fg") : "none", "stroke-width": on ? 1.5 : 0 });
+        el(svg, "text", { x: x, y: y - side * 14 + (side < 0 ? 4 : 4), "text-anchor": "middle",
+                          "font-size": 9, fill: css("--board-fg"), "font-weight": on ? 700 : 400 }, lab);
+        const key = (lab === "3V" && map["3V"]) ? "3V#2" : lab;
+        map[key] = { x: x, y: y, row: side < 0 ? "top" : "bottom" };
+      });
+    });
+    return { map: map, top: oy, bottom: oy + h, right: ox + w - 18 };
+  }
+
+  // Breakout with one header row along its top edge. Returns label -> {x, y}.
+  function drawBreakout(svg, ox, oy, pins, title, used, color) {
+    const w = pins.length * P + 20, h = 70;
+    el(svg, "rect", { x: ox - 16, y: oy, width: w, height: h, rx: 8, fill: color || css("--pcb2") });
+    el(svg, "text", { x: ox - 16 + w / 2, y: oy + h - 12, "text-anchor": "middle", "font-size": 12, "font-weight": 600, fill: "#fff" }, title);
+    const map = {};
+    pins.forEach((lab, i) => {
+      const x = ox + i * P, y = oy + 14;
+      const on = used.includes(lab);
+      el(svg, "rect", { x: x - 6, y: y - 6, width: 12, height: 12, rx: 2,
+                        fill: on ? css("--pin-used") : css("--pin"), stroke: on ? css("--fg") : "none", "stroke-width": on ? 1.5 : 0 });
+      el(svg, "text", { x: x, y: y + 22, "text-anchor": "middle", "font-size": 9, fill: "#fff", "font-weight": on ? 700 : 400 }, lab);
+      map[lab] = { x: x, y: y };
+    });
+    return map;
+  }
+
+  // Orthogonal wire. Bottom-row pins drop straight down; top-row pins leave
+  // upwards, run round the right-hand end of the board, then come down.
+  function wire(svg, f, from, to, colour, lane, total, dashed) {
+    const a = f.map[from];
+    const yLevel = f.bottom + 22 + lane * 10;
+    let d;
+    if (a.row === "bottom") {
+      d = `M${a.x},${a.y} V${yLevel} H${to.x} V${to.y}`;
+    } else {
+      const yUp = f.top - 10 - lane * 8;
+      const xR = f.right + 26 + lane * 10;
+      d = `M${a.x},${a.y} V${yUp} H${xR} V${yLevel} H${to.x} V${to.y}`;
+    }
+    el(svg, "path", { d: d, fill: "none", stroke: css(W[colour]), "stroke-width": 3.2,
+                      "stroke-linejoin": "round", "stroke-linecap": "round",
+                      "stroke-dasharray": dashed ? "7 5" : "none", opacity: 0.95 });
+    el(svg, "circle", { cx: a.x, cy: a.y, r: 3.5, fill: css(W[colour]) });
+    el(svg, "circle", { cx: to.x, cy: to.y, r: 3.5, fill: css(W[colour]) });
+  }
+
+  function table(id, rows) {
+    const t = document.getElementById(id);
+    if (!t) return;
+    t.innerHTML = "<tr><th>Wire</th><th>Feather pin (printed label)</th><th>Breakout pin</th><th>Signal</th></tr>" +
+      rows.map(r => `<tr><td><span class="sw" style="background:var(${W[r[3]]})"></span>${r[3]}</td><td><strong>${r[0].replace("#2","")}</strong></td><td><strong>${r[1]}</strong></td><td>${r[2]}</td></tr>`).join("");
+  }
+
+  function render() {
+    document.querySelectorAll("svg[id^=fig-]").forEach(s => { while (s.firstChild) s.removeChild(s.firstChild); });
+
+    // Pin reference figures
+    let s = document.getElementById("fig-feather");
+    drawFeather(s, 60, 30, ["3V", "GND", "SCK", "MO", "MI", "IO7", "SCL", "SDA"]);
+    drawBreakout(document.getElementById("fig-imu"), 70, 30, IMU, "LSM6DSOX IMU (main header)", ["VIN", "GND", "SCL", "SDA"]);
+    drawBreakout(document.getElementById("fig-sd"), 70, 30, SD, "SPI Flash SD Card (XTSD 2 GB)", ["VIN", "GND", "SCK", "MISO", "MOSI", "CS"], "#2a2a2a");
+
+    // Stage 1 option B: IMU by header
+    const S1 = [["3V", "VIN", "3.3 V power", "red"], ["GND", "GND", "ground", "black"],
+                ["SCL", "SCL", "I2C clock (IO18)", "yellow"], ["SDA", "SDA", "I2C data (IO19)", "blue"]];
+    s = document.getElementById("fig-s1");
+    let f = drawFeather(s, 60, 70, S1.map(r => r[0]));
+    let b = drawBreakout(s, 120, 400, IMU, "LSM6DSOX IMU", S1.map(r => r[1]));
+    S1.forEach((r, i) => wire(s, f, r[0], b[r[1]], r[3], i, S1.length));
+    table("tbl-s1", S1);
+
+    // Stage 2: SD
+    const S2 = [["3V", "VIN", "3.3 V power", "red"], ["GND", "GND", "ground", "black"],
+                ["SCK", "SCK", "SPI clock (IO21)", "yellow"], ["MO", "MOSI", "SPI data to SD (IO22)", "blue"],
+                ["MI", "MISO", "SPI data from SD (IO23)", "green"], ["IO7", "CS", "chip select (IO7, our choice)", "purple"]];
+    s = document.getElementById("fig-s2");
+    f = drawFeather(s, 60, 70, S2.map(r => r[0]));
+    b = drawBreakout(s, 120, 400, SD, "SPI Flash SD Card", S2.map(r => r[1]), "#2a2a2a");
+    S2.forEach((r, i) => wire(s, f, r[0], b[r[1]], r[3], i, S2.length));
+    table("tbl-s2", S2);
+
+    // Stage 3: battery polarity close-up
+    s = document.getElementById("fig-s3");
+    el(s, "rect", { x: 40, y: 40, width: 440, height: 250, rx: 14, fill: css("--board") });
+    el(s, "rect", { x: 14, y: 200, width: 60, height: 60, rx: 8, fill: "#9aa0a6" });
+    el(s, "text", { x: 44, y: 280, "text-anchor": "middle", "font-size": 12, fill: css("--board-fg") }, "USB-C");
+    el(s, "rect", { x: 130, y: 80, width: 170, height: 80, rx: 6, fill: "#e8e8e8" });
+    el(s, "rect", { x: 160, y: 140, width: 26, height: 30, fill: "#b9b9b9" });
+    el(s, "rect", { x: 244, y: 140, width: 26, height: 30, fill: "#b9b9b9" });
+    el(s, "text", { x: 173, y: 196, "text-anchor": "middle", "font-size": 14, fill: css("--board-fg") }, "GND");
+    el(s, "text", { x: 257, y: 196, "text-anchor": "middle", "font-size": 14, fill: css("--board-fg"), "font-weight": 700 }, "+ VBAT");
+    el(s, "text", { x: 315, y: 100, "font-size": 26, "font-weight": 700, fill: css("--w-red") }, "+");
+    el(s, "path", { d: "M173,170 V250", stroke: css("--w-black"), "stroke-width": 6 });
+    el(s, "path", { d: "M257,170 V250", stroke: css("--w-red"), "stroke-width": 6 });
+    el(s, "text", { x: 173, y: 270, "text-anchor": "middle", "font-size": 12, fill: css("--board-fg") }, "black wire");
+    el(s, "text", { x: 257, y: 270, "text-anchor": "middle", "font-size": 12, fill: css("--board-fg") }, "red wire");
+    el(s, "text", { x: 360, y: 230, "font-size": 12, fill: css("--board-fg") }, "+ is the contact");
+    el(s, "text", { x: 360, y: 246, "font-size": 12, fill: css("--board-fg") }, "further from USB-C");
+    el(s, "text", { x: 215, y: 66, "text-anchor": "middle", "font-size": 12, fill: css("--board-fg") }, "JST-PH 2-pin battery socket (schematic, not to scale)");
+
+    // Stage 4: SD wired + IMU on STEMMA QT (dashed)
+    s = document.getElementById("fig-s4");
+    f = drawFeather(s, 60, 70, S2.map(r => r[0]));
+    b = drawBreakout(s, 120, 400, SD, "SPI Flash SD Card", S2.map(r => r[1]), "#2a2a2a");
+    S2.forEach((r, i) => wire(s, f, r[0], b[r[1]], r[3], i, S2.length));
+    el(s, "rect", { x: 110, y: 4, width: 150, height: 30, rx: 6, fill: css("--pcb2") });
+    el(s, "text", { x: 185, y: 24, "text-anchor": "middle", "font-size": 11, fill: "#fff", "font-weight": 600 }, "IMU (STEMMA QT)");
+    el(s, "path", { d: `M${60 + 4 * P + 17},${70 + (8 * P + 40) / 2 - 12} V34`,
+                    fill: "none", stroke: css("--w-white"), "stroke-width": 3, "stroke-dasharray": "7 5" });
+  }
+
+  render();
+  // Redraw when the colour scheme changes so the diagram colours follow the theme.
+  if (window.matchMedia) {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    if (mq.addEventListener) mq.addEventListener("change", render);
+  }
+})();
+</script>
+</body>
+</html>
