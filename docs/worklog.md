@@ -66,3 +66,9 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Reported: mean magnitude 10.410 m/s², T1 FAIL. The fail is a test-sketch flaw: the transient sample is included in the 50-sample mean. Estimated from the printed lines without it: about 10.0 m/s² (pass); only every 5th sample is printed, so the unprinted ones are not visible.
 - Steady magnitude about 10.0 vs 9.81: +2%, inside the ±0.5 m/s² criterion; accelerometer offset and sensitivity calibration to consider before the gait analysis.
 - Fix (firmware `bench_test v0.2`): after configuring the IMU, wait `IMU_SETTLE_MS` = 200 ms and discard `IMU_DISCARD_READINGS` = 10 readings before any test uses data (T1, and T3 when it configures the IMU itself). Working values, not datasheet figures. Compiles with no warnings against Imran's IDE install (esp32 3.3.12, libraries as pinned): Feather 377,156 B flash, 54,348 B RAM; Nano Every 28,888 B, 1,370 B. Next: re-upload, rerun T1 on all 6 faces.
+
+**T2, pod 1** (7 Nov, Imran; firmware `bench_test v0.2`, commit 6afe80b) (T, I)
+- Set-up: SD breakout on the breadboard, wired directly (3V to VIN, GND to GND, SCK, MO to MOSI, MI to MISO, IO7 to CS); SPI at 10 MHz (`SD_SPI_HZ`).
+- Result: mounted; card type SD; size 1844 MB; 4 KB pattern read back with 0 mismatches; write speed 854.1 KB/s over 1 MB in 512-byte blocks; longest single block write 6.57 ms. **T2 PASS.**
+- Meaning: the six Feather header joints used by the SD wiring (3V, GND, SCK, MO, MI, IO7) work, and IO7 works as chip select on the bench (decision D3: bench part confirmed; datasheet strapping table still unread).
+- Headroom: logging needs about 8 KB/s (16-byte records at 500 Hz), so about 100x margin. A 6.57 ms stall is about 3 samples at 500 Hz against a 2048-record (4.1 s) ring buffer. T3 writes 4 KB blocks, whose worst-case stalls may be longer; T3 measures them.
