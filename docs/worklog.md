@@ -53,3 +53,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Firmware note for later: stop logging well above 3.0 V (for example 3.3 V from the MAX17048) so the cell is never run into its 2.4 V protection.
 - Noted: one 12-pin label is printed "12" on the top layer but the net is IO14 (board file and pin diagram); unused.
 - `docs/wiring.md` updated to the printed labels (3V, MO, MI) and to point at the guide.
+
+## 2026-11-07 (Claude Code)
+
+- `docs/setup-guide.html`: diagrams and the Stage 1 and Stage 2 wire tables were drawn by JavaScript, so they were missing in viewers that block scripts in local files (Imran saw a page without diagrams). Rendered them once in a browser and embedded the result as static SVG and HTML; the page now has no script. Diagram content unchanged; the generator remains in git history (commit 4fa4d30).
