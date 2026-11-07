@@ -57,3 +57,12 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 ## 2026-11-07 (Claude Code)
 
 - `docs/setup-guide.html`: diagrams and the Stage 1 and Stage 2 wire tables were drawn by JavaScript, so they were missing in viewers that block scripts in local files (Imran saw a page without diagrams). Rendered them once in a browser and embedded the result as static SVG and HTML; the page now has no script. Diagram content unchanged; the generator remains in git history (commit 4fa4d30).
+
+**T1, pod 1, first run** (7 Nov, Imran; firmware `bench_test v0.1`, commit d3090aa) (T, I)
+- Set-up: IMU on the STEMMA QT cable (option A); board flat; USB power. This also shows the IDE upgrade and upload worked (Stage 0 effectively passed).
+- I2C scan: 0x36 (Feather MAX17048, expected), 0x6A (IMU), 0x7E (unexplained; check by scanning with the IMU unplugged).
+- WHO_AM_I = 0x6C (LSM6DSOX, correct).
+- First sample after configuration: az 29.96 m/s², gyro about 0.37 rad/s (likely settling right after reset and reconfiguration; cause not confirmed from the datasheet). Steady samples: ax ≈ 0.09, ay ≈ -0.47, az ≈ 10.00 m/s²; gyro within ±0.007 rad/s; 21.7 °C.
+- Reported: mean magnitude 10.410 m/s², T1 FAIL. The fail is a test-sketch flaw: the transient sample is included in the 50-sample mean. Estimated from the printed lines without it: about 10.0 m/s² (pass); only every 5th sample is printed, so the unprinted ones are not visible.
+- Steady magnitude about 10.0 vs 9.81: +2%, inside the ±0.5 m/s² criterion; accelerometer offset and sensitivity calibration to consider before the gait analysis.
+- Fix (firmware `bench_test v0.2`): after configuring the IMU, wait `IMU_SETTLE_MS` = 200 ms and discard `IMU_DISCARD_READINGS` = 10 readings before any test uses data (T1, and T3 when it configures the IMU itself). Working values, not datasheet figures. Compiles with no warnings against Imran's IDE install (esp32 3.3.12, libraries as pinned): Feather 377,156 B flash, 54,348 B RAM; Nano Every 28,888 B, 1,370 B. Next: re-upload, rerun T1 on all 6 faces.

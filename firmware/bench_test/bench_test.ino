@@ -41,7 +41,7 @@
 // CONFIG: every pin number and tunable lives here. Change nothing below this
 // block when rewiring; change it here and note the change in docs/worklog.md.
 // =============================================================================
-#define FIRMWARE_VERSION   "bench_test v0.1 (2026-11-04)"
+#define FIRMWARE_VERSION   "bench_test v0.2 (2026-11-07)"
 #define SERIAL_BAUD        115200
 
 #if POD_ESP32
@@ -86,6 +86,12 @@ const uint16_t IMU_ODR_HZ_X10              = 8330;  // for the log header only
 // Scale factors written into the log header (library Adafruit_LSM6DS.cpp, _read()):
 const uint16_t ACCEL_UG_PER_LSB            = 488;    // 0.488 mg/LSB at +-16 g
 const uint32_t GYRO_UDPS_PER_LSB           = 70000;  // 70 mdps/LSB at +-2000 dps
+// After the IMU is (re)configured, wait and throw readings away before using any.
+// 7 Nov bench run: the first reading after configuration read az = 29.96 m/s^2
+// at rest, then settled at about 10.0. These values are a working choice, not
+// datasheet figures.
+const uint16_t IMU_SETTLE_MS               = 200;    // wait after configuration
+const uint8_t  IMU_DISCARD_READINGS        = 10;     // then discard this many readings
 
 // T3 logging test
 const uint16_t T3_SAMPLE_HZ    = 500;    // target sampling rate
@@ -142,6 +148,20 @@ void printHelp() {
 #endif
 }
 
+// Wait for the IMU to settle after configuration, then read and ignore a few
+// samples so that start-up transients never enter a test result.
+void discardSettlingReadings() {
+  delay(IMU_SETTLE_MS);
+  for (uint8_t i = 0; i < IMU_DISCARD_READINGS; i++) {
+    sensors_event_t a, g, t;
+    imu.getEvent(&a, &g, &t);
+    delay(5);
+  }
+  Serial.print(F("(IMU settled: waited ")); Serial.print(IMU_SETTLE_MS);
+  Serial.print(F(" ms, discarded ")); Serial.print(IMU_DISCARD_READINGS);
+  Serial.println(F(" readings)"));
+}
+
 // ------------------------------------------------------------------- T1 ----
 // I2C scan, IMU identity check, then 5 s of readings at 10 Hz with means.
 bool runT1() {
@@ -171,6 +191,7 @@ bool runT1() {
   imu.setGyroRange(IMU_GYRO_RANGE);
   imu.setAccelDataRate(IMU_ODR);
   imu.setGyroDataRate(IMU_ODR);
+  discardSettlingReadings();   // the first reading after configuration can be wrong (see worklog, 7 Nov)
 
   Serial.println(F("Keep the board still. 5 s of readings (ax ay az m/s^2 | gx gy gz rad/s | temp C):"));
   float sumA[3] = {0, 0, 0}, sumG[3] = {0, 0, 0};
@@ -431,6 +452,7 @@ bool runT3() {
     if (imuReady) {
       imu.setAccelRange(IMU_ACCEL_RANGE); imu.setGyroRange(IMU_GYRO_RANGE);
       imu.setAccelDataRate(IMU_ODR);     imu.setGyroDataRate(IMU_ODR);
+      discardSettlingReadings();
     }
   }
   if (!imuReady) { Serial.println(F("IMU not found: run T1 first")); printResult(F("T3"), false); return false; }
