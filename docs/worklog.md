@@ -103,3 +103,11 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - 0x7E appeared again on the first scan after a reset only (third time); pattern holds.
 - Still to do: T3 10-minute run; T4 multimeter comparison with USB unplugged (BAT to GND).
 - Firmware `bench_test v0.3` (8 Nov): new command `l` runs T3 for 10 min (`T3_LONG_DURATION_S` = 600) without editing the sketch; `3` stays 60 s. Compiles with no warnings (Feather 377,204 B flash; Nano Every 28,904 B). Test plan and setup guide updated.
+
+**Mechanical data for the enclosure** (8 Nov, Claude Code) (I, R)
+- Source: Adafruit EAGLE board files (GitHub adafruit/Adafruit-ESP32-C6-Feather-PCB, Adafruit-LSM6DSOX-PCB, Adafruit-SPI-Flash-SD-Card-PCB), Dimension layer and element positions; coordinates in mm, origin at the board's lower-left corner in Adafruit's top view.
+- Feather ESP32-C6: 50.80 x 22.86 mm. Holes: plated 2.5 mm at (2.54, 2.54) and (2.54, 20.32) (USB-C end); unplated 2.2 mm at (48.26, 1.84) and (48.26, 20.96). USB-C centred at (3.94, 11.43) on the x = 0 edge; battery JST-PH at (10.92, 17.72); Reset button (10.80, 5.08); Boot button (16.13, 5.08); STEMMA QT (right-angle) at (23.11, 11.43); red LED 15 at (1.46, 17.53); CHG LED at (1.46, 5.46); NeoPixel at (30.54, 5.84). Headers along y = 1.27 (16-pin) and y = 21.59 (12-pin).
+- LSM6DSOX breakout: 25.40 x 17.78 mm; plated 2.5 mm holes at (2.54, 15.24) and (22.86, 15.24); IMU chip centre (12.70, 8.89); STEMMA QT sockets at (2.54, 8.89) and (22.86, 8.89); main header along y = 2.54.
+- SPI Flash SD breakout: 21.59 x 17.78 mm; plated 2.5 mm holes at (2.54, 15.24) and (19.05, 15.24); header along y = 2.54.
+- Battery (PKCELL LP503035 spec p.8): max 37.0 x 30.5 x 5.3 mm, lead 100 ± 5 mm. STEMMA QT cable 50 mm.
+- Not in the board files: component and stack heights (to measure with calipers).
