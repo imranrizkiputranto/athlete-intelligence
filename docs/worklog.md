@@ -72,3 +72,19 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Result: mounted; card type SD; size 1844 MB; 4 KB pattern read back with 0 mismatches; write speed 854.1 KB/s over 1 MB in 512-byte blocks; longest single block write 6.57 ms. **T2 PASS.**
 - Meaning: the six Feather header joints used by the SD wiring (3V, GND, SCK, MO, MI, IO7) work, and IO7 works as chip select on the bench (decision D3: bench part confirmed; datasheet strapping table still unread).
 - Headroom: logging needs about 8 KB/s (16-byte records at 500 Hz), so about 100x margin. A 6.57 ms stall is about 3 samples at 500 Hz against a 2048-record (4.1 s) ring buffer. T3 writes 4 KB blocks, whose worst-case stalls may be longer; T3 measures them.
+
+**T1 rerun, pod 1, six faces** (7 to 8 Nov, Imran; firmware `bench_test v0.2`, commit 6afe80b; IMU on STEMMA QT cable) (T)
+
+| Face | Mean ax, ay, az (m/s²) | Magnitude | Mean gyro x, y, z (rad/s) | Result |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 (+z up) | 0.184, -0.479, 10.017 | 10.030 | -0.0026, -0.0035, 0.0042 | PASS |
+| 2 (-z up) | -0.582, -1.915, -9.469 | 9.678 | 0.0040, -0.0082, 0.0058 | PASS |
+| 3 (+y up) | 0.099, 9.414, -0.040 | 9.414 | -0.0009, -0.0033, 0.0069 | PASS |
+| 4 (-y up) | -0.051, -10.035, -0.454 | 10.045 | 0.0007, -0.0034, 0.0074 | PASS |
+| 5 (+x up) | 9.875, -0.423, 0.083 | 9.885 | -0.0026, -0.0009, 0.0076 | PASS |
+| 6 (-x up) | -9.778, -0.267, 0.180 | 9.783 | -0.0052, -0.0004, 0.0049 | PASS |
+
+- **T1 PASS on all six faces.** Settling fix confirmed: no start-up spike in any run. Temperature 22.9 to 23.5 °C.
+- Rough per-axis calibration from opposite faces (offset = mean of the two, scale = half the difference / 9.80665): x offset +0.05 m/s², scale 1.002; y offset -0.31 m/s², scale 0.992; z offset +0.27 m/s², scale 0.994. Face 2 was tilted about 11° (ay = -1.9), so the z values are approximate. Offsets of about 0.3 m/s² (about 30 mg) on y and z are worth correcting in the analysis (six-position calibration on a level surface); not yet checked against the datasheet's zero-g offset specification.
+- Gyro: all means under 0.009 rad/s (0.5 °/s); z shows a consistent small bias (+0.004 to +0.008 rad/s). Odd single samples (for example 0.184 rad/s on face 4) are hand movement just after placing the board.
+- 0x7E: seen only on the first scan after an upload (also on 7 Nov), absent on the next five scans. Probably not a real device; still unexplained. Check: press Reset then type `1` at once, with and without the IMU plugged in.
