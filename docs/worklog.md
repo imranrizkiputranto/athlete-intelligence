@@ -111,3 +111,22 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - SPI Flash SD breakout: 21.59 x 17.78 mm; plated 2.5 mm holes at (2.54, 15.24) and (19.05, 15.24); header along y = 2.54.
 - Battery (PKCELL LP503035 spec p.8): max 37.0 x 30.5 x 5.3 mm, lead 100 ± 5 mm. STEMMA QT cable 50 mm.
 - Not in the board files: component and stack heights (to measure with calipers).
+
+## 2026-11-08, later (Claude Code)
+
+**Run logger, USB copy, Wi-Fi upload, decoder** (I, T, S, R)
+- Design chosen by Imran: Boot-button toggle (D8, to be refined after experience); pod uploads to a laptop receiver for now (D9); keep files and mark synced only after a CRC match (D10).
+- `firmware/pod_logger/pod_logger.ino` (v0.1): sampling core from T3 (500 Hz timer, sampler task, 2048-record ring, 4 KB SD writes); one file per run `/RUNS/RUNnnnn.BIN` (format v2, D12); `RUNLOG.CSV` line per run; file flush every 10 s; battery read on the sampler task every 5 s, stop below 3.30 V for 3 checks, refuse start below 3.50 V on battery (D13); max run 3 h; LED patterns; USB commands (status, list, get, ack, start, stop, wifi, mkdummy, delete-synced); Wi-Fi sync uploads unsynced files by HTTP PUT with CRC-32 and sets the clock by NTP.
+- Build: compiles with no warnings on esp32 3.3.12. Without `secrets.h` 1,080,002 B; with Wi-Fi 1,222,852 B, which is 93% of the default app partition, so the sketch uses "Huge APP" (D11): 34% / 38% of 3 MB.
+- `tools/pod_usb_copy.py`, `tools/pod_receiver.py`, `analysis/runpod/decode.py`.
+- Off-board tests (scratch files, not committed):
+  - Header layout: offsets printed by compiling `log_format.h` on the Mac match the decoder (podId at 28, firmware at 40, record gyro at 4, accel at 10; 64 and 16 bytes).
+  - Decoder on a synthetic v2 file written with the firmware's own struct: 5,000 records across a 32-bit micros() wrap, unwrapped correctly; 1 g raw (2049 counts) decodes to 9.806 m/s²; 143 gyro counts to 10.01 °/s; a planted 6 ms gap detected (99.96% kept).
+  - Receiver (localhost): good upload saved byte-identical and confirmed; wrong key 401; wrong CRC 422 and nothing saved; path escape attempt 400.
+  - USB copy against a simulated pod on a pseudo-terminal speaking the same protocol: first transfer of one file deliberately corrupted, refused and not marked synced; the next run re-copied only that file; both saved files byte-identical; a third run found nothing to copy.
+- Not yet tested on hardware: button handling, LED patterns, low-battery stop, Wi-Fi on the ESP32-C6, real USB transfer speed (T7), real Wi-Fi speed (T5).
+
+**T3 10-minute run, pod 1** (8 Nov, Imran; firmware `bench_test v0.3`, commit 9731c57, command `l`; IMU on STEMMA QT, SD wired; battery unplugged, USB power; Serial Monitor at 9600, which does not matter on the C6's USB serial) (T, I)
+- **T3 PASS (600 s at 500 Hz):** 299,999 timer ticks and 299,999 samples captured; 0 missed ticks, 0 ring overflows, 0 I2C errors; achieved rate 500.000 Hz; interval min 1,989 µs, max 2,011 µs (±11 µs, 0.55% of the period; the 60 s run showed 2,000 / 2,000); 0 stale reads; I2C read mean 567 µs, max 707 µs; longest SD write (4 KB) 6.92 ms; ring high-water 256 of 2,048 at every 10 s check; file header ok, 299,999 records, 0 gaps over 3 ms, 0 non-increasing.
+- Progress lines every 10 s all show missed = 0 and ring max = 256: no rare SD stall appeared in 10 min. About 4.8 MB written.
+- Interpretation: R1 met on the bench over 10 min; the D5 design (timer, sampler task, ring, 4 KB writes) holds with the ring never more than one block deep. The same sampling core is used in pod_logger.

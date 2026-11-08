@@ -23,9 +23,9 @@ Requirement links refer to the project scope (R1: pod logs every run without gap
 | T2 | SD chip mount, write, read back | Mounts; 4 KB pattern reads back byte-for-byte; sustained write ≥ 100 KB/s | bench_test, command `2` |
 | T3 | 6 channels at 500 Hz for 60 s | 0 missed samples; achieved rate 500 ± 0.5 Hz; file record count equals samples captured | bench_test, command `3` |
 | T4 | Battery voltage and percentage | MAX17048 found at 0x36; voltage within 0.05 V of a multimeter reading | bench_test, command `4` |
-| T5 | Wi-Fi upload of a 20 MB file | One pod-hour (about 22 MB) uploads in under 5 minutes | to write |
+| T5 | Wi-Fi upload of a 20 MB file | One pod-hour (about 29 MB) uploads in under 5 minutes | pod_logger: `mkdummy 20`, then `wifi`; laptop: `tools/pod_receiver.py` |
 | T6 | Power for a 90 min run | At least 20% charge left after 90 min of logging | to write |
-| T7 | USB copy route | 20 MB copied to the laptop with matching checksum, under 10 min | to write |
+| T7 | USB copy route | 20 MB copied to the laptop with matching checksum, under 10 min | pod_logger: `mkdummy 20`; laptop: `tools/pod_usb_copy.py` |
 
 ## T1. IMU detect and readings
 
@@ -85,15 +85,15 @@ Requirement links refer to the project scope (R1: pod logs every run without gap
 
 **Pass:** chip found at 0x36; voltage within 0.05 V of the multimeter with USB unplugged; percentage between 0 and 100 and moving the expected way while charging. Note: the gauge may need a few minutes after power-up to settle its percentage estimate (background knowledge; check the MAX17048 datasheet).
 
-## T5. Wi-Fi upload of a 20 MB file (to write)
+## T5. Wi-Fi upload of a 20 MB file
 
 **Why:** one pod produces about 22 MB per hour at 500 Hz (16-byte records). The sync design (Wi-Fi after the run) only works if this uploads in reasonable time and energy.
 
-**Method (planned):** write a 20 MB dummy file to the SD chip; join home Wi-Fi (credentials from the git-ignored `secrets.h`); HTTP PUT the file to a small receiver on the laptop on the same network first (no cloud account needed); time it. Repeat 3 times and at two distances from the router. Later repeat against the cloud presigned URL with TLS.
+**Method:** upload `firmware/pod_logger` with `secrets.h` filled in. On the laptop: `RUNPOD_KEY=... python3 tools/pod_receiver.py` and put the URL it prints into `secrets.h`. On the pod (Serial Monitor): `mkdummy 20`, then `wifi`. The pod prints `UPLOAD ... ms= kbps= rssi=` for each file; the receiver prints `SAVED` with its own timing. Repeat 3 times and at two distances from the router (delete the synced test file with `delete-synced YES` between repeats, or use `mkdummy 20` again: it overwrites). Later repeat against the cloud URL with HTTPS.
 
 **Record:** RSSI (dBm), seconds, throughput (KB/s), battery percentage before and after, checksum match on the laptop.
 
-**Pass:** 22 MB in under 5 minutes (at least about 75 KB/s) with matching checksum. If it fails, the USB copy route (T7) becomes the main path and the report says so.
+**Pass:** 29 MB (one pod-hour at 500 Hz, 16-byte records) in under 5 minutes (at least about 100 KB/s) with matching checksum. If it fails, the USB copy route (T7) becomes the main path and the report says so.
 
 ## T6. Power draw for a 90 min run (to write)
 
@@ -105,11 +105,11 @@ Requirement links refer to the project scope (R1: pod logs every run without gap
 
 **Pass:** at least 20% left after 90 min, and no samples lost in that run (T3 criteria hold for the full 90 min).
 
-## T7. USB copy route (to write)
+## T7. USB copy route
 
 **Why:** fallback if Wi-Fi upload is slow or unreliable; the Feather has no USB mass storage (USB serial only), so files are streamed over serial to a laptop script.
 
-**Method (planned):** firmware command lists files and streams one with a length header and CRC32; `tools/` script on the laptop saves it and checks the CRC. Time a 20 MB file.
+**Method:** with `firmware/pod_logger` running, Serial Monitor closed: `mkdummy 20` (from the Serial Monitor, then close it), then `python3 tools/pod_usb_copy.py --file TEST0020.BIN`. The script prints seconds, KB/s and the CRC check, and marks the file synced only on a match.
 
 **Record:** seconds, throughput, CRC match.
 

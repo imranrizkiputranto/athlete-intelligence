@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# tools/build.sh: compile, upload and monitor the bench test with arduino-cli,
-# using the pinned versions in firmware/bench_test/sketch.yaml.
+# tools/build.sh: compile, upload and monitor a sketch with arduino-cli, using the
+# pinned versions in its sketch.yaml. Default sketch: bench_test; for the logger:
+#   RUNPOD_SKETCH=pod_logger tools/build.sh compile feather_c6
 #
 #   tools/build.sh compile feather_c6            # or nano_every
 #   tools/build.sh upload  feather_c6 /dev/cu.usbmodemXXXX
@@ -18,7 +19,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SKETCH="$REPO_ROOT/firmware/bench_test"
+SKETCH="$REPO_ROOT/firmware/${RUNPOD_SKETCH:-bench_test}"   # RUNPOD_SKETCH=pod_logger for the logger
 CLI="${ARDUINO_CLI:-/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli}"
 BAUD=115200
 
@@ -41,14 +42,14 @@ case "$cmd" in
   compile)
     profile="${2:-feather_c6}"
     cli compile --profile "$profile" --warnings default \
-      --build-path "$REPO_ROOT/build/$profile" "$SKETCH"
+      --build-path "$REPO_ROOT/build/${RUNPOD_SKETCH:-bench_test}-$profile" "$SKETCH"
     ;;
   upload)
     profile="${2:?profile needed: feather_c6 or nano_every}"
     port="${3:?serial port needed, see: tools/build.sh ports}"
     cli compile --profile "$profile" --warnings default \
-      --build-path "$REPO_ROOT/build/$profile" "$SKETCH"
-    cli upload --profile "$profile" --input-dir "$REPO_ROOT/build/$profile" \
+      --build-path "$REPO_ROOT/build/${RUNPOD_SKETCH:-bench_test}-$profile" "$SKETCH"
+    cli upload --profile "$profile" --input-dir "$REPO_ROOT/build/${RUNPOD_SKETCH:-bench_test}-$profile" \
       --port "$port" "$SKETCH"
     ;;
   monitor)

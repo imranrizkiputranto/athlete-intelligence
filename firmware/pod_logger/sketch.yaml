@@ -1,0 +1,14 @@
+# arduino-cli build profile with pinned versions (see firmware/bench_test/sketch.yaml).
+profiles:
+  feather_c6:
+    notes: Adafruit ESP32-C6 Feather, USB CDC On Boot enabled, Huge APP partition (3 MB, no OTA)
+    fqbn: esp32:esp32:adafruit_feather_esp32c6:CDCOnBoot=cdc,PartitionScheme=huge_app
+    platforms:
+      - platform: esp32:esp32 (3.3.12)
+        platform_index_url: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+    libraries:
+      - Adafruit LSM6DS (4.7.4)
+      - Adafruit MAX1704X (1.0.3)
+      - Adafruit BusIO (1.17.4)
+      - Adafruit Unified Sensor (1.1.15)
+default_profile: feather_c6
