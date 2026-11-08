@@ -71,7 +71,7 @@ Requirement links refer to the project scope (R1: pod logs every run without gap
 - Records in the file equal samples captured, timestamps strictly increasing, no gap over 3 ms.
 - Ring-buffer high-water mark under 50% of capacity (so a longer run has margin).
 
-**Also run:** a 10 min version (set `T3_DURATION_S` to 600) once the 60 s test passes, because rare SD write stalls may not appear in 60 s.
+**Also run:** the 10 min version (command `l`, `T3_LONG_DURATION_S` = 600 s, from firmware v0.3) once the 60 s test passes, because rare SD write stalls may not appear in 60 s. Same pass criteria; 300,000 samples.
 
 **Note on the IMU output rate:** the LSM6DSOX runs at fixed output rates (416 Hz or 833 Hz are the nearest to 500 Hz; checked in the library source). The sketch sets 833 Hz and samples at 500 Hz, so each read gets fresh data but the sample is up to about 1.2 ms old. Whether to log at 500 Hz or at the IMU's native 833 Hz is an open decision (`docs/decisions.md`, D4); T3 gives the numbers for it.
 

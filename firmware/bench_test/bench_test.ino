@@ -11,7 +11,8 @@
  * Tests (send the character over the Serial Monitor at 115200 baud):
  *   1  T1  I2C scan, IMU identity, 5 s of readings (expect about 9.81 m/s^2 at rest)
  *   2  T2  mount SD chip, write 4 KB pattern, read back and compare, time a 1 MB write
- *   3  T3  log 6 channels at T3_SAMPLE_HZ for T3_DURATION_S to SD; count missed samples
+ *   3  T3  log 6 channels at T3_SAMPLE_HZ for T3_DURATION_S (60 s) to SD; count missed samples
+ *   l  T3 long version: T3_LONG_DURATION_S (600 s = 10 min)
  *   4  T4  battery voltage and percentage from the MAX17048 fuel gauge (ESP32-C6 only)
  *   a  run T1, T2, T4, then T3
  *   h  help
@@ -41,7 +42,7 @@
 // CONFIG: every pin number and tunable lives here. Change nothing below this
 // block when rewiring; change it here and note the change in docs/worklog.md.
 // =============================================================================
-#define FIRMWARE_VERSION   "bench_test v0.2 (2026-11-07)"
+#define FIRMWARE_VERSION   "bench_test v0.3 (2026-11-08)"
 #define SERIAL_BAUD        115200
 
 #if POD_ESP32
@@ -95,7 +96,8 @@ const uint8_t  IMU_DISCARD_READINGS        = 10;     // then discard this many r
 
 // T3 logging test
 const uint16_t T3_SAMPLE_HZ    = 500;    // target sampling rate
-const uint16_t T3_DURATION_S   = 60;     // 60 s per test plan; 600 for the long version
+const uint16_t T3_DURATION_S      = 60;    // command 3: 60 s per test plan
+const uint16_t T3_LONG_DURATION_S = 600;   // command l: 10 min, to catch rare SD write stalls
 const uint16_t RING_RECORDS    = 2048;   // RAM buffer: 2048 x 16 B = 32 KB = 4.1 s at 500 Hz
 const uint16_t SD_BLOCK_RECORDS = 256;   // write in 4 KB blocks (256 x 16 B)
 
@@ -142,7 +144,7 @@ void printHelp() {
   Serial.println();
   Serial.println(F(FIRMWARE_VERSION));
   Serial.print(F("Board: ")); Serial.println(F(BOARD_NAME));
-  Serial.println(F("Commands: 1=T1 IMU  2=T2 SD  3=T3 500 Hz log  4=T4 battery  a=all  h=help"));
+  Serial.println(F("Commands: 1=T1 IMU  2=T2 SD  3=T3 60 s log  l=T3 10 min log  4=T4 battery  a=all  h=help"));
 #if !POD_ESP32
   Serial.println(F("(Nano Every: T3 and T4 are ESP32-C6 only)"));
 #endif
@@ -445,7 +447,7 @@ uint32_t drainRing(File &f, uint32_t &maxWriteUs, bool force) {
   return n;
 }
 
-bool runT3() {
+bool runT3(uint16_t durationS) {
   printDivider(F("T3: 6 channels at T3_SAMPLE_HZ, dropped-sample count"));
   if (!imuReady) {
     imuReady = imu.begin_I2C(IMU_ADDR, &Wire);
@@ -459,7 +461,7 @@ bool runT3() {
   if (!mountSD())  { Serial.println(F("SD not mounted: run T2 first")); printResult(F("T3"), false); return false; }
 
   Serial.print(F("Rate ")); Serial.print(T3_SAMPLE_HZ); Serial.print(F(" Hz, duration "));
-  Serial.print(T3_DURATION_S); Serial.print(F(" s, ring ")); Serial.print(RING_RECORDS);
+  Serial.print(durationS); Serial.print(F(" s, ring ")); Serial.print(RING_RECORDS);
   Serial.println(F(" records. Logging... (keep the board still or move it, either is fine)"));
 
   // reset statistics
@@ -499,7 +501,7 @@ bool runT3() {
 
   uint32_t maxWriteUs = 0, written = 0;
   uint32_t startMs = millis(), lastReport = startMs;
-  while (millis() - startMs < (uint32_t)T3_DURATION_S * 1000UL) {
+  while (millis() - startMs < (uint32_t)durationS * 1000UL) {
     written += drainRing(f, maxWriteUs, false);
     if (millis() - lastReport >= 10000) {           // progress every 10 s
       lastReport = millis();
@@ -572,7 +574,7 @@ bool runT3() {
   return pass;
 }
 #else
-bool runT3() {
+bool runT3(uint16_t) {
   printDivider(F("T3: skipped"));
   Serial.println(F("T3 timing is only meaningful on the ESP32-C6 Feather."));
   return false;
@@ -607,10 +609,11 @@ void loop() {
   switch (c) {
     case '1': runT1(); break;
     case '2': runT2(); break;
-    case '3': runT3(); break;
+    case '3': runT3(T3_DURATION_S); break;
+    case 'l': case 'L': runT3(T3_LONG_DURATION_S); break;
     case '4': runT4(); break;
     case 'a': case 'A': {
-      bool t1 = runT1(), t2 = runT2(), t4 = runT4(), t3 = runT3();
+      bool t1 = runT1(), t2 = runT2(), t4 = runT4(), t3 = runT3(T3_DURATION_S);
       printDivider(F("Summary"));
       printResult(F("T1"), t1); printResult(F("T2"), t2);
       printResult(F("T3"), t3); printResult(F("T4"), t4);

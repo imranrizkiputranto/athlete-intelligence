@@ -88,3 +88,18 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Rough per-axis calibration from opposite faces (offset = mean of the two, scale = half the difference / 9.80665): x offset +0.05 m/s², scale 1.002; y offset -0.31 m/s², scale 0.992; z offset +0.27 m/s², scale 0.994. Face 2 was tilted about 11° (ay = -1.9), so the z values are approximate. Offsets of about 0.3 m/s² (about 30 mg) on y and z are worth correcting in the analysis (six-position calibration on a level surface); not yet checked against the datasheet's zero-g offset specification.
 - Gyro: all means under 0.009 rad/s (0.5 °/s); z shows a consistent small bias (+0.004 to +0.008 rad/s). Odd single samples (for example 0.184 rad/s on face 4) are hand movement just after placing the board.
 - 0x7E: seen only on the first scan after an upload (also on 7 Nov), absent on the next five scans. Probably not a real device; still unexplained. Check: press Reset then type `1` at once, with and without the IMU plugged in.
+
+**T4, pod 1** (8 Nov, Imran; firmware `bench_test v0.2`, commit 6afe80b) (I)
+- Set-up: 500 mAh LiPo connected after the dry-fit and polarity check; USB connected (needed for the Serial Monitor), so the readings may include charging.
+- Result: MAX17048 found, IC version register 0x12. Readings: 0.000 V 0.0 % (first read), then 3.991, 3.994, 3.994, 3.995 V at 76.0 %. Sketch plausibility check PASS.
+- The first 0.000 V reading most likely came before the gauge had its first measurement ready (not confirmed from the datasheet); the sketch should wait or discard the first reading, as for the IMU.
+- Multimeter comparison (USB unplugged, pass within 0.05 V): pending.
+
+**Full run `a`: T1, T2, T4, T3, pod 1** (8 Nov, Imran; firmware `bench_test v0.2`, commit 6afe80b; IMU on STEMMA QT, SD wired as T2, battery connected, USB connected) (T, I)
+- T1 PASS (magnitude 10.029 m/s², flat). T2 PASS (851.1 KB/s, longest 512 B write 8.10 ms). T4 plausibility PASS: first read 0.000 V again, then 4.068, 4.086, 4.121, 4.171 V at 101.1 % (voltage rising within 5 s: charging on USB; a charging voltage, not a resting one).
+- **T3 PASS (60 s at 500 Hz):** 29,999 timer ticks and 29,999 samples captured (the timer stops just before the 30,000th tick); 0 missed ticks, 0 ring overflows, 0 I2C errors; achieved rate 500.000 Hz; interval min and max both 2,000 µs; 0 stale reads; I2C read mean 567 µs, max 659 µs (28 to 33 % of the 2 ms period at 400 kHz); longest SD write (4 KB block) 7.00 ms; ring high-water 256 of 2,048 (one block: the ring never backed up beyond the normal write batch); file header ok, 29,999 records, 0 gaps over 3 ms, 0 non-increasing timestamps. File size about 480 KB per minute (28.8 MB/h).
+- Interpretation: on the bench, the single-core ESP32-C6 samples 6 channels at 500 Hz and writes to the SD chip with no loss and large margin (D5 design holds for 60 s). R1 (at least 95 % of samples) met on the bench.
+- D4 evidence: 0 stale reads at 833 Hz ODR, as designed. At native 833 Hz the I2C read would take about 47 to 55 % of the 1.2 ms period; feasible but tighter, and a free-running IMU clock against the ESP32 timer would need data-ready (INT1) or FIFO timing rather than a timer. Still open.
+- 0x7E appeared again on the first scan after a reset only (third time); pattern holds.
+- Still to do: T3 10-minute run; T4 multimeter comparison with USB unplugged (BAT to GND).
+- Firmware `bench_test v0.3` (8 Nov): new command `l` runs T3 for 10 min (`T3_LONG_DURATION_S` = 600) without editing the sketch; `3` stays 60 s. Compiles with no warnings (Feather 377,204 B flash; Nano Every 28,904 B). Test plan and setup guide updated.
