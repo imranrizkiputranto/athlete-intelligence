@@ -29,3 +29,8 @@ venv/
 .DS_Store
 .vscode/
 .idea/
+
+# ---- Node (dashboard) ----
+node_modules/
+dashboard/dist/
+*.tsbuildinfo

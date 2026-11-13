@@ -12,8 +12,10 @@ Two foot-mounted IMU pods (left and right) record running gait at 500 Hz. Their 
 | :--- | :--- |
 | `firmware/` | Pod firmware (Arduino C++, ESP32-C6). `bench_test/` (tests T1 to T4), `pod_logger/` (run logger with USB copy and Wi-Fi upload) |
 | `analysis/` | Python. `runpod/decode.py` turns a run file into a table; alignment, gait events, readiness and coach rules to follow |
-| `cloud/` | Upload API and storage (not started; provider not decided) |
-| `docs/` | Wiring, test plan, decisions, worklog, AI-use record |
+| `server/` | FastAPI API and MongoDB (local, Docker): pod uploads, runs, RPE, LLM explanations, evaluation log. See `server/README.md` |
+| `dashboard/` | React + Vite + TypeScript dashboard: runs, metrics, charts, RPE, explanations |
+| `cloud/` | Online hosting notes (option A or B; not started) |
+| `docs/` | Wiring, test plan, decisions, worklog, AI-use record; `contracts/` (pod data file, upload, analysis output) |
 | `data/` | Local data only; git-ignored except its README |
 | `tools/` | `build.sh` (compile/upload), `pod_usb_copy.py` (copy runs by cable), `pod_receiver.py` (receive runs over Wi-Fi) |
 

@@ -1,0 +1,15 @@
+# Local MongoDB for the Running Pod server (OrbStack or Docker Desktop).
+# Bound to 127.0.0.1 only: the database is never reachable from the network.
+#   docker compose up -d      start
+#   docker compose down       stop (data kept in the named volume)
+services:
+  mongo:
+    image: mongo:7.0
+    container_name: runpod-mongo
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - runpod-mongo:/data/db
+volumes:
+  runpod-mongo:

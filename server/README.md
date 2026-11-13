@@ -1,0 +1,61 @@
+# server/ (Running Pod API)
+
+FastAPI + MongoDB. Receives run files from the pods over Wi-Fi (`docs/contracts/upload.md`), stores them, runs the Pipeline, keeps RPE, LLM explanations and the upload log for the evaluation (RQ4, RQ5). The dashboard in `../dashboard/` talks to it.
+
+Written by Claude Code (AI) for Imran, 13 Nov 2026; see `docs/ai-use.md`.
+
+## Run it
+
+```bash
+cd server
+docker compose up -d          # MongoDB 7 on 127.0.0.1:27017 (OrbStack)
+cp .env.example .env          # then set POD_KEYS (and OPENROUTER_* for explanations)
+uv sync
+uv run uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
+```
+
+Open `http://localhost:8080/` (health) or `http://localhost:8080/docs` (all endpoints). On the pod, set `RECEIVER_URL` in `secrets.h` to `http://<laptop IP>:8080` and `POD_API_KEY` to that pod's key in `POD_KEYS`. Port 8080 is the same as `tools/pod_receiver.py`; stop the receiver script first.
+
+Tests (need MongoDB running; they use a throwaway `runpod_test` database):
+
+```bash
+uv run pytest
+```
+
+## Storage
+
+| What | Where |
+| :--- | :--- |
+| Raw pod files | `data/raw/pods/<pod_id>/RUNnnnn.BIN` (git-ignored; same layout as the USB copy and receiver) |
+| Heart-rate exports | `data/raw/hr/<run_id>/<file>` |
+| Everything else | MongoDB `runpod`: `runs`, `pod_files`, `hr_files`, `analyses`, `explanations`, `upload_events` (see `app/db.py`) |
+
+Raw 500 Hz samples never go into MongoDB. No time series collection for now: the charts come from the summary series inside the analysis JSON.
+
+## Endpoints
+
+| Method | Path | Purpose |
+| :--- | :--- | :--- |
+| PUT | `/upload/{pod_id}/{file_name}` | Pod upload (contract `upload.md`) |
+| GET | `/api/runs`, `/api/runs/{id}` | List runs; one run with files, analysis, explanations |
+| PUT | `/api/runs/{id}/rpe` | Session RPE 0 to 10, minutes, note; session load = RPE × minutes (RQ3) |
+| POST | `/api/runs/{id}/hr` | Heart-rate export (Sensor Logger CSV or zip) |
+| PATCH | `/api/files/{file_id}` | Move a file to another run (`{"run_id": "..."}` or `"new"`) |
+| POST | `/api/runs/{id}/process` | Re-run the Pipeline |
+| POST | `/api/runs/{id}/explanations` | LLM explanation (OpenRouter), stored with prompt, model, response, usage, cost, latency, number check |
+| PATCH | `/api/explanations/{id}` | Runner's usefulness rating 1 to 5 (RQ4) |
+| GET | `/api/eval/uploads`, `/api/eval/runs` | Upload log and per-run timings (RQ5) |
+
+## Pipeline hook
+
+`PIPELINE_MODE=fixture` (default) returns `fixtures/example-analysis.json`, an invented example, so everything works before the Pipeline exists. `PIPELINE_MODE=runpod` calls `runpod.pipeline.analyse_run(pod_files=[...], hr_files=[...]) -> dict` from `../analysis/`. That interface and the JSON shape are proposals for `docs/contracts/analysis-output.md` (Pipeline thread).
+
+## LLM explanations (RQ4)
+
+Model: `openrouter/free` (OpenRouter's free-models router, OpenAI-compatible chat completions). It picks a free model at random for each request, so the model that actually answered is stored per explanation and shown on the dashboard; RQ4 results are therefore per model, not for one fixed model. Called directly with `httpx`, no LLM framework, so the exact prompt, response, usage and timing are logged.
+
+Only the analysis JSON is sent, with the `series` arrays removed. The prompt (`app/llm.py`, version `explain-v0.1`) tells the model to copy numbers exactly from the JSON and not to calculate new ones. Every number in the reply is then matched against the JSON (`check_numbers`), allowing rounding; unmatched numbers are flagged on the dashboard for manual review. This is health data going to a third party (OpenRouter and the model's host); free models may log prompts. Covered in the evaluation.
+
+## Security (local only)
+
+MongoDB is bound to `127.0.0.1`. Pod uploads need the per-pod key. The `/api` routes have **no login** yet and the server listens on the local network: run it only on a trusted network (open question 3 in `upload.md`).

@@ -1,0 +1,152 @@
+"""Runs: list, detail, RPE, heart-rate upload, moving files between runs, reprocessing."""
+
+import re
+import time
+import uuid
+import zlib
+from typing import Literal
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException, UploadFile
+from pydantic import BaseModel, Field
+
+from ..config import settings
+from ..db import get_db, new_id, now, out
+from ..services import new_run, process_run
+
+router = APIRouter()
+
+SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]")
+
+
+async def _run_or_404(run_id: str) -> dict:
+    run = await get_db().runs.find_one({"_id": run_id})
+    if run is None:
+        raise HTTPException(404, "run not found")
+    return run
+
+
+@router.get("/runs")
+async def list_runs(limit: int = 100):
+    db = get_db()
+    runs = await db.runs.find().sort("created_at", -1).limit(limit).to_list(None)
+    hr_counts = {d["_id"]: d["n"] async for d in await db.hr_files.aggregate(
+        [{"$group": {"_id": "$run_id", "n": {"$sum": 1}}}])}
+    return [out({**r, "hr_files": hr_counts.get(r["_id"], 0)}) for r in runs]
+
+
+@router.get("/runs/{run_id}")
+async def get_run(run_id: str):
+    db = get_db()
+    run = await _run_or_404(run_id)
+    pod_files = await db.pod_files.find({"run_id": run_id}, {"path": 0}).sort("pod_id", 1).to_list(None)
+    hr_files = await db.hr_files.find({"run_id": run_id}, {"path": 0}).to_list(None)
+    analysis = await db.analyses.find_one({"_id": run["analysis_id"]}) if run.get("analysis_id") else None
+    explanations = await db.explanations.find({"run_id": run_id}).sort("created_at", -1).to_list(None)
+    return {
+        "run": out(run),
+        "pod_files": [out(f) for f in pod_files],
+        "hr_files": [out(f) for f in hr_files],
+        "analysis": out(analysis),
+        "explanations": [out(e) for e in explanations],
+    }
+
+
+class RpeIn(BaseModel):
+    rpe: int = Field(ge=0, le=10, description="Session RPE, CR-10 scale")
+    duration_min: float | None = Field(default=None, gt=0, le=600)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+@router.put("/runs/{run_id}/rpe")
+async def set_rpe(run_id: str, body: RpeIn):
+    await _run_or_404(run_id)
+    rpe = body.model_dump()
+    rpe["session_load"] = round(body.rpe * body.duration_min, 1) if body.duration_min else None
+    rpe["entered_at"] = now()
+    await get_db().runs.update_one({"_id": run_id}, {"$set": {"rpe": rpe}})
+    return rpe
+
+
+@router.post("/runs/{run_id}/hr")
+async def upload_hr(run_id: str, file: UploadFile, background: BackgroundTasks):
+    """Heart-rate export (Sensor Logger CSV or zip) attached to a run."""
+    db = get_db()
+    await _run_or_404(run_id)
+    name = SAFE_NAME.sub("_", file.filename or "hr.csv")[:120]
+    if not name.lower().endswith((".csv", ".zip")):
+        raise HTTPException(400, "expected a .csv or .zip export")
+    dest = settings.data_dir / "raw" / "hr" / run_id
+    dest.mkdir(parents=True, exist_ok=True)
+    final = dest / name
+    if final.exists():
+        final = dest / f"{final.stem}_{uuid.uuid4().hex[:6]}{final.suffix}"
+
+    t0, got, crc = time.perf_counter(), 0, 0
+    with open(final, "wb") as f:
+        while chunk := await file.read(1 << 20):
+            got += len(chunk)
+            if got > settings.max_hr_bytes:
+                f.close()
+                final.unlink(missing_ok=True)
+                raise HTTPException(413, "file too large (max 50 MB)")
+            crc = zlib.crc32(chunk, crc)
+            f.write(chunk)
+    secs = time.perf_counter() - t0
+
+    file_id = new_id("hr")
+    await db.hr_files.insert_one({"_id": file_id, "run_id": run_id, "original_name": file.filename,
+                                  "stored_name": final.name, "path": str(final), "bytes": got,
+                                  "crc32": f"{crc & 0xFFFFFFFF:08x}", "uploaded_at": now()})
+    await db.upload_events.insert_one({"_id": new_id("upl"), "kind": "hr", "received_at": now(), "finished_at": now(),
+                                       "file_name": name, "run_id": run_id, "file_id": file_id,
+                                       "bytes_received": got, "duration_ms": round(secs * 1000, 1),
+                                       "status_code": 200, "result": "saved"})
+    await db.runs.update_one({"_id": run_id}, {"$set": {"last_upload_at": now(), "status": "received"}})
+    background.add_task(process_run, run_id)
+    return {"ok": True, "file_id": file_id, "bytes": got}
+
+
+class MoveIn(BaseModel):
+    run_id: str | Literal["new"]
+
+
+@router.patch("/files/{file_id}")
+async def move_file(file_id: str, body: MoveIn, background: BackgroundTasks):
+    """Move a pod or heart-rate file to another run (or a new one), then reprocess both runs."""
+    db = get_db()
+    coll = db.pod_files if file_id.startswith("pf_") else db.hr_files
+    f = await coll.find_one({"_id": file_id})
+    if f is None:
+        raise HTTPException(404, "file not found")
+    target = await new_run() if body.run_id == "new" else (await _run_or_404(body.run_id))["_id"]
+    old = f.get("run_id")
+    await coll.update_one({"_id": file_id}, {"$set": {"run_id": target}})
+    for rid in {old, target} - {None}:
+        pods = await db.pod_files.distinct("pod_id", {"run_id": rid, "kind": "run"})
+        await db.runs.update_one({"_id": rid}, {"$set": {"pods": sorted(pods), "last_upload_at": now()}})
+        background.add_task(process_run, rid)
+    return {"ok": True, "run_id": target}
+
+
+@router.post("/runs/{run_id}/process")
+async def reprocess(run_id: str, background: BackgroundTasks):
+    await _run_or_404(run_id)
+    background.add_task(process_run, run_id)
+    return {"ok": True}
+
+
+@router.get("/eval/uploads")
+async def eval_uploads(limit: int = 1000):
+    """Upload log for RQ5 (upload.md section 7)."""
+    docs = await get_db().upload_events.find().sort("received_at", -1).limit(limit).to_list(None)
+    return [out(d) for d in docs]
+
+
+@router.get("/eval/runs")
+async def eval_runs():
+    """Per-run timings for RQ5: upload to processed result."""
+    fields = {"created_at": 1, "status": 1, "pods": 1, "first_upload_at": 1, "last_upload_at": 1,
+              "processing_started_at": 1, "processed_at": 1, "processing_s": 1, "upload_to_processed_s": 1,
+              "analysis_source": 1, "error": 1}
+    docs = await get_db().runs.find({}, fields).sort("created_at", -1).to_list(None)
+    return [out(d) for d in docs]

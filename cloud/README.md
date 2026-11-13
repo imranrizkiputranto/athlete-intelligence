@@ -1,6 +1,6 @@
 # cloud/ (placeholder)
 
-Not started. The cloud provider is not decided:
+The local server is in `../server/` (13 Nov 2026). This folder is for online hosting only, which is optional and not started. The cloud provider is not decided:
 
 - Option A: all on Railway (Python API, MongoDB from Railway's template with backups on, Railway S3-compatible bucket).
 - Option B: Railway API + MongoDB Atlas free cluster + Railway bucket.
