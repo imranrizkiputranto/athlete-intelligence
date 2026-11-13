@@ -1,0 +1,223 @@
+"""Stage 6 (partial): metrics available from any movement source plus heart rate.
+
+Cadence per segment and window; heart rate per segment and window; HR drift within
+steady segments; early vs late and last-rep vs first-rep changes at matched pace.
+Foot-only metrics (contact time, asymmetry, foot-strike angle) are emitted as
+`not_valid` when no foot-mounted source exists, so the LLM can say they were not
+measured. Metric objects follow analysis-output.md section 3.
+
+Statistics (Lecture 4 s.17, s.32 to 35): per-second HR and per-window cadence are
+autocorrelated, so 95% intervals come from a moving-block bootstrap (blocks of
+block_s), not from treating samples as independent. Skew is checked per window; above
+skew_limit the median is used instead of the mean, and the metric says so.
+
+HR drift = least-squares slope of HR against time within a steady segment, after
+settle_min. This definition is background knowledge, not yet from a source read in
+full, hence the caveat `definition_unsourced`.
+
+Written by Claude Code (AI), 2026-11-13. See docs/ai-use.md.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+from scipy.stats import skew
+
+from .config import Config
+
+ROUND = {"ms": 1, "%": 1, "bpm": 0, "bpm/min": 2, "steps/min": 1, "deg": 1, "r": 2, "ppm": 0, "min": 1,
+         "count": 0, "AU": 0, "km/h": 1, "s": 1}
+
+
+def _r(v, unit, change=False):
+    if v is None or (isinstance(v, float) and not np.isfinite(v)):
+        return None
+    d = ROUND.get(unit, 2) + (1 if change and unit == "bpm" else 0)   # bpm changes to 0.1
+    out = round(float(v), d)
+    return int(out) if d == 0 else out
+
+
+def metric(id_, label, value, unit, n, *, ci=None, status="ok", caveats=(), method="", **extra) -> dict:
+    ch = any(x in id_ for x in ("_vs_",))
+    m = {"id": id_, "label": label, "value": _r(value, unit, ch), "unit": unit, "n": int(n) if n is not None else None,
+         "ci95": [_r(ci[0], unit, ch), _r(ci[1], unit, ch)] if ci is not None else None,
+         "status": status if value is not None else ("not_computed" if status == "ok" else status),
+         "caveats": sorted(set(caveats)), "method": method}
+    m.update(extra)
+    if m["value"] is None and m["status"] in ("ok", "caveat"):
+        m["status"] = "not_computed"
+    elif m["status"] == "ok" and m["caveats"]:
+        m["status"] = "caveat"
+    return m
+
+
+# ---------------------------------------------------------------- bootstrap helpers
+def _block_idx(n: int, L: int, reps: int, rng) -> np.ndarray:
+    L = max(1, min(L, n))
+    nb = int(np.ceil(n / L))
+    starts = rng.integers(0, n - L + 1, size=(reps, nb))
+    return (starts[:, :, None] + np.arange(L)).reshape(reps, -1)[:, :n]
+
+
+def boot_stat(y: np.ndarray, L: int, cfg: Config, stat, rng) -> np.ndarray:
+    idx = _block_idx(len(y), L, cfg["stats"]["bootstrap_n"], rng)
+    return stat(y[idx], axis=1)
+
+
+def boot_slope(t: np.ndarray, y: np.ndarray, L: int, cfg: Config, rng) -> np.ndarray:
+    idx = _block_idx(len(y), L, cfg["stats"]["bootstrap_n"], rng)
+    tt, yy = t[idx], y[idx]
+    tc = tt - tt.mean(axis=1, keepdims=True)
+    return (tc * (yy - yy.mean(axis=1, keepdims=True))).sum(1) / (tc ** 2).sum(1)
+
+
+def _ci(samples: np.ndarray) -> tuple[float, float]:
+    return float(np.percentile(samples, 2.5)), float(np.percentile(samples, 97.5))
+
+
+# ---------------------------------------------------------------- series selection
+def _window(df: pd.DataFrame, a: float, b: float, col: str) -> tuple[np.ndarray, np.ndarray]:
+    w = df[(df.t_run_s >= a) & (df.t_run_s <= b)]
+    return w.t_run_s.to_numpy(), w[col].to_numpy(dtype=float)
+
+
+def _block_len(t: np.ndarray, block_s: float) -> int:
+    return max(1, int(round(block_s / np.median(np.diff(t))))) if len(t) > 1 else 1
+
+
+def compute_metrics(seg: dict, cad: pd.DataFrame, hr: pd.DataFrame | None, *, foot_mounted: bool,
+                    movement_desc: str, cfg: Config) -> list[dict]:
+    rng = np.random.default_rng(cfg["stats"]["seed"])
+    block_s = cfg["stats"]["block_s"]
+    skew_limit = cfg["stats"]["skew_limit"]
+    settle = cfg["windows"]["settle_min"] * 60
+    trim = cfg["windows"]["edge_trim_s"]
+    run_cad = cad[cad.running]
+    out: list[dict] = []
+    if seg.get("status") == "not_computed":
+        return out
+    segs = seg["segments"]
+    running = seg["running"]
+    move_cav = [] if foot_mounted else ["phone_not_foot"]
+    cad_method = (f"median of 20 s spectral cadence windows (5 s hop) while running; source: {movement_desc}")
+
+    # ---- whole run
+    stops_s = sum(b - a for a, b in running["stops"])
+    run_min = (running["t_end_s"] - running["t_start_s"] - stops_s) / 60
+    out.append(metric("running_min.whole.both", "Time spent running", run_min, "min", None,
+                      method="start of running to end of running, minus stops"))
+    out.append(metric("stops_count.whole.both", "Stops while running (at least 10 s)", len(running["stops"]),
+                      "count", None, method="not-running spells inside the run of at least stop_min_s"))
+    steady = [s for s in segs if s["kind"] == "steady"]
+    out.append(metric("steady_running_min.whole.both", "Time in steady segments", sum(s["duration_min"] for s in steady),
+                      "min", len(steady), method="sum of steady segments"))
+    w = run_cad[(run_cad.t_run_s >= running["t_start_s"]) & (run_cad.t_run_s <= running["t_end_s"])]
+    out.append(metric("cadence_spm.whole.both", "Cadence, whole run (median)", w.cadence_spm.median() if len(w) else None,
+                      "steps/min", len(w), caveats=move_cav, method=cad_method))
+    if hr is not None:
+        th, yh = _window(hr, running["t_start_s"], running["t_end_s"], "hr_bpm")
+        out.append(metric("hr_mean_bpm.whole.both", "Mean heart rate while running", yh.mean() if len(yh) else None,
+                          "bpm", len(yh), method="mean of strap samples from start to end of running"))
+        out.append(metric("hr_max_bpm.whole.both", "Highest heart rate while running", yh.max() if len(yh) else None,
+                          "bpm", len(yh), method="maximum strap sample while running"))
+
+    # ---- per segment
+    for s in segs:
+        if s["kind"] in ("marker", "stop"):
+            continue
+        a, b = s["t_start_s"], s["t_end_s"]
+        tc, yc = _window(run_cad, a, b, "cadence_spm")
+        out.append(metric(f"cadence_spm.{s['id']}.both", f"Cadence, {s['label']} (median)",
+                          np.median(yc) if len(yc) else None, "steps/min", len(yc), caveats=move_cav, method=cad_method))
+        if hr is not None:
+            th, yh = _window(hr, a, b, "hr_bpm")
+            out.append(metric(f"hr_mean_bpm.{s['id']}.both", f"Mean heart rate, {s['label']}",
+                              yh.mean() if len(yh) else None, "bpm", len(yh), method="mean of strap samples"))
+            if s["kind"] == "steady":
+                th2, yh2 = _window(hr, a + settle, b - trim, "hr_bpm")
+                if len(yh2) >= 120:
+                    slope = np.polyfit(th2, yh2, 1)[0] * 60
+                    bs = boot_slope(th2, yh2, _block_len(th2, block_s), cfg, rng) * 60
+                    out.append(metric(f"hr_drift_bpm_per_min.{s['id']}.both",
+                                      f"Heart-rate drift within {s['label']}", slope, "bpm/min", len(yh2),
+                                      ci=_ci(bs), caveats=["definition_unsourced"],
+                                      method=(f"least-squares slope of HR vs time after the first "
+                                              f"{cfg['windows']['settle_min']:g} min, last {trim:g} s left out; moving-block bootstrap "
+                                              f"95% CI ({block_s:g} s blocks)"),
+                                      segment=s["id"], hr_start_bpm=_r(yh2[: 60].mean(), "bpm"),
+                                      hr_end_bpm=_r(yh2[-60:].mean(), "bpm")))
+
+    drifts = [m for m in out if m["id"].startswith("hr_drift_bpm_per_min.seg") and m["value"] is not None]
+    if drifts:
+        wts = np.array([m["n"] for m in drifts], float)
+        val = float(np.sum(wts * np.array([m["value"] for m in drifts])) / wts.sum())
+        out.append(metric("hr_drift_bpm_per_min.steady.both", "Heart-rate drift, steady segments (weighted mean)",
+                          val, "bpm/min", int(wts.sum()), caveats=["definition_unsourced"],
+                          method="duration-weighted mean of the per-segment drift slopes",
+                          segments=[m["segment"] for m in drifts]))
+
+    # ---- early vs late at matched pace
+    win = seg.get("windows") or {}
+    if win:
+        e, l = win["early"], win["late"]
+        match_cav = ["speed_from_run_notes"] if win["matched_by"] == "speed" else ["no_speed_matched_by_cadence"]
+        _diff_metrics(out, "cadence_spm", "Cadence", run_cad, "cadence_spm", e, l, "steps/min", True,
+                      move_cav + match_cav, cfg, rng, block_s, skew_limit, cad_method)
+        if hr is not None:
+            _diff_metrics(out, "hr_mean_bpm", "Heart rate", hr, "hr_bpm", e, l, "bpm", False,
+                          match_cav, cfg, rng, block_s, skew_limit, "strap samples")
+        matched = [s for s in segs if s["id"] in win["matched_segments"]]
+        if len(matched) >= 2 and hr is not None:
+            f, la = matched[0], matched[-1]
+            ef = {"t_start_s": f["t_start_s"] + settle, "t_end_s": f["t_end_s"] - trim, "segment_label": f["label"]}
+            el = {"t_start_s": la["t_start_s"] + settle, "t_end_s": la["t_end_s"] - trim, "segment_label": la["label"]}
+            _diff_metrics(out, "hr_mean_bpm", "Heart rate", hr, "hr_bpm", ef, el, "bpm", False, match_cav, cfg, rng,
+                          block_s, skew_limit, "strap samples", scope="last_vs_first_steady",
+                          names=("first_steady", "last_steady"))
+            _diff_metrics(out, "cadence_spm", "Cadence", run_cad, "cadence_spm", ef, el, "steps/min", True,
+                          move_cav + match_cav, cfg, rng, block_s, skew_limit, cad_method,
+                          scope="last_vs_first_steady", names=("first_steady", "last_steady"))
+
+    # ---- foot-only metrics
+    if not foot_mounted:
+        for mid, label in (("contact_time_ms.whole.both", "Ground contact time"),
+                           ("contact_time_asymmetry.whole.both", "Left vs right contact-time asymmetry"),
+                           ("foot_strike_angle_deg.whole.both", "Foot-strike angle")):
+            unit = {"contact_time_ms": "ms", "contact_time_asymmetry": "%", "foot_strike_angle_deg": "deg"}[mid.split(".")[0]]
+            out.append(metric(mid, label, None, unit, None, status="not_valid", caveats=["phone_not_foot"],
+                              method="needs a foot-mounted pod", reason=f"movement data is from {movement_desc}"))
+    return out
+
+
+def _diff_metrics(out, qty, name, df, col, e, l, unit, relative, cav, cfg, rng, block_s, skew_limit, src,
+                  scope="late_vs_early", names=("early", "late")):
+    te, ye = _window(df, e["t_start_s"], e["t_end_s"], col)
+    tl, yl = _window(df, l["t_start_s"], l["t_end_s"], col)
+    if len(ye) < 10 or len(yl) < 10:
+        out.append(metric(f"{qty}.{scope}.both", f"{name} change, {scope.replace('_', ' ')}", None,
+                          "%" if relative else unit, None, caveats=cav + ["short_window"]))
+        return
+    sk = (float(skew(ye)), float(skew(yl)))
+    use_median = max(abs(sk[0]), abs(sk[1])) > skew_limit
+    stat = np.median if use_median else np.mean
+    stat_name = "median" if use_median else "mean"
+    extra_cav = ["skewed_distribution"] if use_median else []
+    be = boot_stat(ye, _block_len(te, block_s), cfg, stat, rng)
+    bl = boot_stat(yl, _block_len(tl, block_s), cfg, stat, rng)
+    ve, vl = float(stat(ye)), float(stat(yl))
+    for nm, v, n, w in ((names[0], ve, len(ye), e), (names[1], vl, len(yl), l)):
+        out.append(metric(f"{qty}.{nm}.both", f"{name}, {nm.replace('_', ' ')} window ({w['segment_label']})", v, unit, n,
+                          caveats=cav + extra_cav, method=f"{stat_name} of {src}",
+                          window=[w["t_start_s"], w["t_end_s"]]))
+    if relative:
+        val, ci = (vl - ve) / ve * 100, _ci((bl - be) / be * 100)
+        u = "%"
+    else:
+        val, ci = vl - ve, _ci(bl - be)
+        u = unit
+    out.append(metric(f"{qty}.{scope}.both", f"{name} change, {names[1].replace('_', ' ')} vs {names[0].replace('_', ' ')}",
+                      val, u, len(ye) + len(yl), ci=ci, caveats=cav + extra_cav,
+                      method=(f"{stat_name} {names[1]} minus {names[0]}{' as % of ' + names[0] if relative else ''}; "
+                              f"moving-block bootstrap 95% CI ({block_s:g} s blocks)"),
+                      skew=[round(sk[0], 2), round(sk[1], 2)]))

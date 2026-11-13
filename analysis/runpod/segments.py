@@ -1,0 +1,205 @@
+"""Stage 4: split the run into segments and choose the early and late comparison windows.
+
+1. Running vs not running from the fine mask (cadence.running_mask); not-running spells
+   of at least stop_min_s are stops. Running starts with the first running block of at
+   least run_block_min_s after the start marker and ends with the last such block.
+2. With a speed schedule in the run notes: its times are taken as minutes from the
+   start of running (the 27 Oct check showed the recording starts about half a minute
+   before running). Each inner boundary is then refined from the data within
+   +- boundary_search_s: snapped to a stop if one lies there, else placed at the best
+   single change point in cadence (least squares); if the cadence shift is smaller than
+   boundary_min_shift_spm, the notes' time is kept and flagged.
+   Without a schedule: each running block between stops is one steady segment.
+3. Windows: steady segments at matched pace (same treadmill speed; else cadence within
+   +- cadence_match_pct of their median). Early = window_min starting settle_min into the
+   first matched segment; late = the last window_min of the last matched segment.
+
+Written by Claude Code (AI), 2026-11-13. See docs/ai-use.md.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from .config import Config
+
+
+def _spans(t: np.ndarray, flag: np.ndarray) -> list[tuple[float, float]]:
+    """(start, end) of each run of True in flag, on time grid t."""
+    out, start = [], None
+    for ti, fi in zip(t, flag):
+        if fi and start is None:
+            start = ti
+        if not fi and start is not None:
+            out.append((float(start), float(ti)))
+            start = None
+    if start is not None:
+        out.append((float(start), float(t[-1])))
+    return out
+
+
+def _kind(label: str) -> str:
+    low = (label or "").lower()
+    if "warm" in low:
+        return "warmup"
+    if "recov" in low or "rest" in low:
+        return "recovery"
+    if "cool" in low:
+        return "cooldown"
+    return "steady"
+
+
+def _change_point(cad: pd.DataFrame, centre: float, half: float, min_pts: int = 3) -> tuple[float | None, float]:
+    w = cad[(cad.t_run_s >= centre - half) & (cad.t_run_s <= centre + half) & cad.running]
+    y, t = w.cadence_spm.to_numpy(), w.t_run_s.to_numpy()
+    if len(y) < 2 * min_pts:
+        return None, 0.0
+    best, best_k = np.inf, None
+    for k in range(min_pts, len(y) - min_pts + 1):
+        sse = ((y[:k] - y[:k].mean()) ** 2).sum() + ((y[k:] - y[k:].mean()) ** 2).sum()
+        if sse < best:
+            best, best_k = sse, k
+    shift = float(abs(y[best_k:].mean() - y[:best_k].mean()))
+    return float((t[best_k - 1] + t[best_k]) / 2), shift
+
+
+def segment_run(mask: pd.DataFrame, cad: pd.DataFrame, sync: dict, notes: dict, cfg: Config) -> dict:
+    c = cfg["segments"]
+    hop = cfg["cadence"]["mask_hop_s"]
+    caveats: list[str] = []
+    if mask.empty or cad.empty:
+        return {"status": "not_computed", "reason": "recording too short for the running mask",
+                "segments": [], "windows": {}}
+    t = mask.t_run_s.to_numpy()
+    run = mask.running.to_numpy()
+
+    # ---- stops and running extent
+    not_run = [(a, b) for a, b in _spans(t, ~run) if b - a >= c["stop_min_s"]]
+    blocks = [(a, b) for a, b in _spans(t, run) if b - a >= c["run_block_min_s"] and b > 0]
+    if not blocks:
+        return {"status": "not_computed", "reason": "no running block found", "segments": [], "windows": {}}
+    run_start, run_end = blocks[0][0], blocks[-1][1]
+    stops = [(a, b) for a, b in not_run if a > run_start and b < run_end]
+
+    segs: list[dict] = []
+    schedule = notes.get("speed_schedule") or []
+    if schedule:
+        bounds = [run_start + e["from_min"] * 60 for e in schedule] + [run_end]
+        boundary_info = []
+        # each stop may serve only the inner boundary it is closest to
+        inner = bounds[1:len(schedule)]
+        owner = {}
+        for s in stops:
+            mid = (s[0] + s[1]) / 2
+            j = int(np.argmin([abs(mid - b) for b in inner])) if inner else None
+            if j is not None and abs(mid - inner[j]) <= c["boundary_search_s"]:
+                owner.setdefault(j + 1, s)
+        for i in range(1, len(schedule)):
+            expected = bounds[i]
+            near = [owner[i]] if i in owner else []
+            if near:
+                s = near[0]
+                boundary_info.append({"expected_t_run_s": round(expected, 1), "method": "stop",
+                                      "stop": [round(s[0], 1), round(s[1], 1)]})
+                bounds[i] = (s[0], s[1])
+                continue
+            cp, shift = _change_point(cad, expected, c["boundary_search_s"])
+            if cp is not None and shift >= c["boundary_min_shift_spm"]:
+                bounds[i] = cp
+                boundary_info.append({"expected_t_run_s": round(expected, 1), "method": "cadence_change",
+                                      "t_run_s": round(cp, 1), "cadence_shift_spm": round(shift, 1)})
+            else:
+                boundary_info.append({"expected_t_run_s": round(expected, 1), "method": "run_notes",
+                                      "cadence_shift_spm": round(shift, 1)})
+                caveats.append("boundary_from_notes")
+        for i, e in enumerate(schedule):
+            a = bounds[i][1] if isinstance(bounds[i], tuple) else bounds[i]
+            b = bounds[i + 1][0] if isinstance(bounds[i + 1], tuple) else bounds[i + 1]
+            speed = e.get("speed_kmh")
+            segs.append({"label": e.get("label") or f"part {i + 1}", "kind": _kind(e.get("label", "")),
+                         "t_start_s": a, "t_end_s": b,
+                         "pace_ref": ({"type": "speed", "value": speed, "unit": "km/h", "source": "run notes"}
+                                      if speed is not None else None)})
+    else:
+        boundary_info = []
+        edges = [run_start] + [x for s in stops for x in s] + [run_end]
+        for i in range(0, len(edges), 2):
+            a, b = edges[i], edges[i + 1]
+            if b - a >= c["run_block_min_s"]:
+                segs.append({"label": f"running block {len(segs) + 1}", "kind": "steady",
+                             "t_start_s": a, "t_end_s": b, "pace_ref": None})
+        caveats.append("no_run_notes")
+
+    for a, b in stops:
+        segs.append({"label": "stop", "kind": "stop", "t_start_s": a, "t_end_s": b, "pace_ref": None})
+    for name, mk in (sync.get("markers") or {}).items():
+        for where in ("start", "end"):
+            m = (mk or {}).get(where)
+            if m and "jumps_t_run_s" in m:
+                segs.append({"label": f"{where} marker", "kind": "marker", "t_start_s": m["jumps_t_run_s"][0] - 0.5,
+                             "t_end_s": m["jumps_t_run_s"][-1] + 0.5, "pace_ref": None})
+        break  # markers of the reference stream only
+
+    segs.sort(key=lambda s: s["t_start_s"])
+    for i, s in enumerate(segs, 1):
+        s["id"] = f"seg{i:02d}"
+        s["duration_min"] = round((s["t_end_s"] - s["t_start_s"]) / 60, 2)
+        r = cad[(cad.t_run_s >= s["t_start_s"]) & (cad.t_run_s <= s["t_end_s"]) & cad.running]
+        if s["pace_ref"] is None and s["kind"] in ("steady", "warmup", "recovery", "cooldown") and len(r):
+            s["pace_ref"] = {"type": "cadence", "value": round(float(r.cadence_spm.median()), 1), "unit": "steps/min"}
+        s["t_start_s"] = round(s["t_start_s"], 1)
+        s["t_end_s"] = round(s["t_end_s"], 1)
+
+    windows, wcav = choose_windows(segs, cad, cfg)
+    caveats += wcav
+    return {"status": "caveat" if caveats else "ok", "caveats": sorted(set(caveats)), "segments": segs,
+            "windows": windows, "running": {"t_start_s": round(run_start, 1), "t_end_s": round(run_end, 1),
+                                            "stops": [[round(a, 1), round(b, 1)] for a, b in stops]},
+            "boundaries": boundary_info, "mask_hop_s": hop}
+
+
+def choose_windows(segs: list[dict], cad: pd.DataFrame, cfg: Config) -> tuple[dict, list[str]]:
+    w = cfg["windows"]
+    steady = [s for s in segs if s["kind"] == "steady"]
+    caveats: list[str] = []
+    if not steady:
+        return {}, ["no_steady_segment"]
+    speeds = [s["pace_ref"]["value"] for s in steady if s["pace_ref"] and s["pace_ref"]["type"] == "speed"]
+    if speeds:
+        vals, counts = np.unique(speeds, return_counts=True)
+        target = float(vals[np.argmax(counts)])
+        matched = [s for s in steady if s["pace_ref"] and s["pace_ref"]["type"] == "speed"
+                   and s["pace_ref"]["value"] == target]
+        matched_by = "speed"
+        caveats.append("speed_from_run_notes")
+    else:
+        meds = [s["pace_ref"]["value"] for s in steady if s["pace_ref"]]
+        target = float(np.median(meds)) if meds else None
+        tol = cfg["segments"]["cadence_match_pct"] / 100
+        matched = [s for s in steady if s["pace_ref"] and target and abs(s["pace_ref"]["value"] - target) <= tol * target]
+        matched_by = "cadence"
+        caveats.append("no_speed_matched_by_cadence")
+    if not matched:
+        return {}, caveats + ["no_pace_match"]
+    first, last = matched[0], matched[-1]
+    settle, win = w["settle_min"] * 60, w["window_min"] * 60
+    early = (first["t_start_s"] + settle, first["t_start_s"] + settle + win)
+    trim = w["edge_trim_s"]
+    late = (last["t_end_s"] - trim - win, last["t_end_s"] - trim)
+    if early[1] > late[0]:
+        caveats.append("short_window")
+        return {}, caveats
+    out = {
+        "matched_by": matched_by,
+        "matched_value": target,
+        "matched_unit": "km/h" if matched_by == "speed" else "steps/min",
+        "matched_segments": [s["id"] for s in matched],
+        "early": {"label": "early", "segment": first["id"], "segment_label": first["label"],
+                  "t_start_s": round(early[0], 1), "t_end_s": round(early[1], 1),
+                  "description": f"{w['window_min']:g} min starting {w['settle_min']:g} min into {first['label']}"},
+        "late": {"label": "late", "segment": last["id"], "segment_label": last["label"],
+                 "t_start_s": round(late[0], 1), "t_end_s": round(late[1], 1),
+                 "description": f"last {w['window_min']:g} min of {last['label']} (final {trim:g} s left out)"},
+    }
+    return out, caveats

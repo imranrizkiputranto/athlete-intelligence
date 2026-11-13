@@ -1,0 +1,6 @@
+# Versions the pipeline was developed and tested with (13 Nov 2026), Python 3.11.5.
+numpy==1.24.3
+pandas==2.0.3
+scipy==1.11.1
+pyarrow==11.0.0
+pytest==7.4.0

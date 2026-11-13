@@ -1,0 +1,123 @@
+# Pipeline configuration: every threshold, window and filter setting lives here.
+# The SHA-256 of this file is written into every analysis JSON (provenance), so a
+# result can always be traced to the exact settings that produced it.
+# Change a value -> note it in docs/worklog.md with the reason.
+
+config_version = "0.1"
+
+[quality]
+# A gap is an interval longer than gap_factor x the stream's median interval.
+gap_factor = 1.5
+# HR arrives about once a second from the strap; only flag gaps longer than this.
+hr_gap_s = 3.0
+# Rate check: flag if the measured rate differs from nominal by more than this.
+rate_tolerance_pct = 2.0
+# Clipping: samples within this fraction of full scale (when full scale is known).
+clip_fraction_of_full_scale = 0.99
+# Clipping without a known full scale: runs of >= this many samples stuck at the
+# channel's extreme value. Only counted when that extreme is large, so quantised
+# noise at rest (small values repeating) is not mistaken for clipping.
+plateau_min_samples = 3
+plateau_min_abs_acc_ms2 = 39.2     # 4 g
+plateau_min_abs_gyro_rads = 8.7    # about 500 deg/s
+# Flat-line: all channels unchanged for at least this long.
+flatline_min_s = 1.0
+# Plausible heart rate (bpm).
+hr_min_bpm = 30
+hr_max_bpm = 220
+
+[units_check]
+# Sensor Logger: median |Gravity.csv| must be close to standard gravity.
+gravity_ms2 = 9.80665
+gravity_tolerance_ms2 = 0.2
+# Median of |Accelerometer + Gravity| / |AccelerometerUncalibrated| must be close
+# to g if Accelerometer.csv is in m/s^2 and the uncalibrated file is in g.
+ratio_tolerance_pct = 15.0
+
+[pod]
+# Full scale of the LSM6DSOX as configured by the firmware (pod-data-file.md s.5).
+accel_full_scale_g = 16
+gyro_full_scale_dps = 2000
+
+[sync]
+# Three-jump marker in |total acceleration| (gravity included), searched in the first
+# and last search_s (each search limited to its own half of the recording).
+# Seen on the two phone runs (13 Nov): landings 0.45 to 0.51 s apart, flights 0.1 to
+# 0.16 s, standing quietly for a few seconds before; at the thigh, running never
+# drops below about 6 m/s^2, so it has no flight phases.
+search_s = 120.0
+spacing_min_s = 0.30
+spacing_max_s = 0.80
+quiet_s = 1.5                    # quiet spell before the first flight ...
+quiet_gap_s = 0.5                # ... ending this long before it (push-off allowed)
+quiet_ratio = 0.5                # quiet = |a| std below this x the run's median 2 s std
+# A jump = a flight phase (|a| below flight_max_ms2, near free fall; pieces less than
+# flight_merge_s apart merged; at least flight_min_s in total) followed within
+# landing_search_s by a landing peak. A marker = three consecutive jumps whose landings
+# are spacing_min_s..spacing_max_s apart, after a quiet spell. Built on flight->landing
+# cycles (13 Nov) because picking the highest peaks mistook a strong push-off for a
+# landing at the end of both phone runs. Landing peaks can be soft (34 m/s^2 on 27 Oct).
+flight_max_ms2 = 3.0
+flight_merge_s = 0.10
+flight_min_s = 0.04
+landing_search_s = 0.25
+landing_min_ms2_phone = 25.0
+landing_min_ms2_pod = 40.0       # placeholder until pod data exists
+xcorr_max_lag_s = 1.0            # refine offsets between clocks by cross-correlation
+xcorr_min_r = 0.5
+
+[cadence]
+# Step frequency per window = dominant frequency of |acceleration| in the step band
+# (spectral method, Lecture 4 s.38 to 39), refined by parabolic interpolation.
+window_s = 20.0
+hop_s = 5.0
+band_hz = [2.3, 4.0]             # 138 to 240 steps/min; walking around the jumps showed
+                                 # about 125 steps/min on 27 Oct, so it falls outside.
+                                 # A peak on the band edge is not counted as running.
+power_ratio_min = 8.0            # band peak power / median power 0.5 to 20 Hz
+std_min_ms2 = 3.0                # below this the phone is not running
+# Fine running mask (catches short stops and walking that 20 s windows smear):
+# 4 s windows every 1 s; running if the dominant frequency in 1.5 to 4 Hz is at least
+# run_min_hz and |a| std >= std_min_ms2. A cadence window counts as running only if
+# at least running_fraction_min of its fine windows are running.
+mask_window_s = 4.0
+mask_hop_s = 1.0
+mask_band_hz = [1.5, 4.0]
+run_min_hz = 2.3
+running_fraction_min = 0.8
+
+[segments]
+stop_min_s = 10.0                # not-running spells at least this long are stops
+run_block_min_s = 30.0           # running must last this long to start a block
+boundary_search_s = 120.0        # refine run-notes boundaries within +- this
+boundary_min_shift_spm = 2.0     # smaller cadence change: keep the notes' time
+cadence_match_pct = 3.0          # fallback matching when no speeds are known
+
+[windows]
+# Early vs late comparison windows inside steady segments at matched pace.
+# settle_min skips the start of a segment while HR adjusts to the new pace
+# (an assumption from background knowledge, not yet sourced).
+settle_min = 2.0
+window_min = 5.0
+# Segment boundaries are uncertain by about half a cadence window (10 s), so the last
+# edge_trim_s of a segment is left out of HR drift and the late window.
+edge_trim_s = 15.0
+
+[stats]
+bootstrap_n = 2000
+block_s = 60.0                   # moving-block bootstrap: per-second and per-window series are autocorrelated
+seed = 20261113
+skew_limit = 1.0
+
+[findings]
+max_findings = 8
+
+[output]
+# Where `python -m runpod run` writes results unless --out is given
+# (relative to the repo root).
+out_dir = "data/processed/runs"
+
+[input]
+# Zipped Sensor Logger exports are unpacked into a temporary folder; refuse archives
+# that would unzip to more than this (the 27 Oct export is 153 MB unzipped, 62 MB zipped).
+max_unzipped_mb = 1000

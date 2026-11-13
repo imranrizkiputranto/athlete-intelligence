@@ -1,8 +1,33 @@
 # analysis/ (Python)
 
-Not started. Planned contents:
+The Pipeline: raw run files in, one analysis JSON per run out (`docs/contracts/analysis-output.md`). Design and methods: `docs/analysis-design.md`.
 
-- `runpod/`: importable package (decode pod binary logs, align pods and phone with the sync jumps, step-event detection from gyroscope pitch angular velocity, gait metrics, heart-rate drift, readiness, coach rules).
-- `notebooks/`: exploratory notebooks that call the package; results that go in the report are produced by scripts, not by hand.
+| Path | What | Owner |
+| :--- | :--- | :--- |
+| `runpod/decode.py` | Pod binary run file to samples table | Firmware thread |
+| `runpod/readers/` | Sensor Logger export (folder or .zip, unpacked safely), lone HR CSV and pod files to `Stream`s with units | Pipeline thread |
+| `runpod/quality.py` | Rate, gaps, samples lost, clipping, flat-lines, HR range | Pipeline thread |
+| `runpod/pipeline.py` | `analyse_run(...)`, the entry point the server calls; builds the JSON | Pipeline thread |
+| `runpod/__main__.py` | Command line | Pipeline thread |
+| `config/pipeline.toml` | Every threshold and setting; its SHA-256 goes into each output | Pipeline thread |
+| `tests/` | pytest; synthetic data with known answers, plus the real phone runs if present | Pipeline thread |
 
-Data paths come from a local config, never hard-coded to a personal folder. Raw data lives in `../data/` (git-ignored).
+Stages built (pipeline 0.2.1, 13 Nov 2026): 1 readers, 2 quality, 3 sync (`sync.py`), 4 running mask, cadence and segments (`cadence.py`, `segments.py`), 6 cadence and heart-rate metrics (`metrics.py`), 7 findings and `llm_input` (`findings.py`). Still to build: 5 gait events (contact time, asymmetry, foot-strike angle) and the contact-time vs HR cross-correlation, both waiting for pod data.
+
+## Run
+
+From this folder (Python 3.11; versions in `requirements.txt`):
+
+```bash
+python3 -m runpod run "<Sensor Logger export folder, its .zip, or a run folder>" --rpe 6 --phone-position "thigh pocket (compression tights)"
+```
+
+Writes `../data/processed/runs/<run_id>/<run_id>.analysis.json` (git-ignored) and prints a quality summary. Raw folders are only read. Options: `--notes run_notes.json`, `--run-id`, `--config`, `--out`.
+
+## Test
+
+```bash
+python3 -m pytest tests -q
+```
+
+Real-run tests read the Sensor Logger exports from `RUNPOD_RAW` (default: the Cowork OS project `data/raw` folder) and are skipped if it is missing. Raw data and outputs are never committed: they contain personal health data.
