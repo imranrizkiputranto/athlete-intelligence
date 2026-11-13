@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api } from "../api";
 import type { Rpe } from "../types";
 
-// CR-10 anchors for session RPE (Foster's session RPE, as used for RQ3).
+// Session RPE on the CR-10 scale (RQ3).
 const ANCHORS: Record<number, string> = {
   0: "Rest", 1: "Very, very easy", 2: "Easy", 3: "Moderate", 4: "Somewhat hard", 5: "Hard",
   6: "Hard", 7: "Very hard", 8: "Very hard", 9: "Very hard", 10: "Maximal",
@@ -19,7 +19,7 @@ export default function RpeForm({ runId, current, defaultMinutes, onSaved }: Pro
   const [rpe, setRpe] = useState<number>(current?.rpe ?? 5);
   const [minutes, setMinutes] = useState<string>(String(current?.duration_min ?? defaultMinutes ?? ""));
   const [note, setNote] = useState(current?.note ?? "");
-  const [state, setState] = useState<"idle" | "saving" | "saved" | string>("idle");
+  const [state, setState] = useState<"idle" | "saving" | "saved" | { error: string }>("idle");
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -29,29 +29,46 @@ export default function RpeForm({ runId, current, defaultMinutes, onSaved }: Pro
       setState("saved");
       onSaved();
     } catch (err) {
-      setState((err as Error).message);
+      setState({ error: (err as Error).message });
     }
   }
 
+  const load = minutes ? rpe * Number(minutes) : null;
+
   return (
-    <form className="card stack-sm" onSubmit={submit}>
-      <h2>How hard was it?</h2>
-      <label>
-        Session RPE: <strong>{rpe}</strong> <span className="muted">{ANCHORS[rpe]}</span>
-        <input type="range" min={0} max={10} step={1} value={rpe} onChange={(e) => setRpe(Number(e.target.value))} />
+    <form className="card stack" onSubmit={submit} aria-labelledby="rpe-title">
+      <div className="stack-sm">
+        <span className="eyebrow mono">Effort · RQ3</span>
+        <h2 id="rpe-title" className="card-title">How hard did it feel?</h2>
+      </div>
+      <fieldset style={{ border: 0, padding: 0, margin: 0 }} className="stack-sm">
+        <legend className="sr-only">Session RPE from 0 to 10</legend>
+        <div className="rpe-scale">
+          {Array.from({ length: 11 }, (_, i) => (
+            <button key={i} type="button" aria-pressed={rpe === i} aria-label={`${i}, ${ANCHORS[i]}`} onClick={() => setRpe(i)}>{i}</button>
+          ))}
+        </div>
+        <p className="mono subtle">{rpe} · {ANCHORS[rpe]}</p>
+      </fieldset>
+      <div className="grid-2" style={{ gap: 12 }}>
+        <label className="field">
+          <span className="mono subtle">Minutes</span>
+          <input className="input" type="number" min={1} max={600} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
+        </label>
+        <div className="field" style={{ display: "grid", gap: 6 }}>
+          <span className="mono subtle">Session load</span>
+          <span className="stat-value" style={{ fontSize: 28 }}>{load ?? "–"}</span>
+        </div>
+      </div>
+      <label className="field">
+        <span className="mono subtle">Note</span>
+        <textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional: legs, weather, sleep…" />
       </label>
-      <label>
-        Minutes
-        <input type="number" min={1} max={600} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
-      </label>
-      <label>
-        Note
-        <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional" />
-      </label>
-      <button type="submit" disabled={state === "saving"}>{current ? "Update" : "Save"}</button>
-      {current?.session_load != null && <p className="muted small">Session load: {current.session_load} (RPE × minutes)</p>}
-      {state === "saved" && <p className="ok small">Saved.</p>}
-      {!["idle", "saving", "saved"].includes(state) && <p className="error small">{state}</p>}
+      <div className="row">
+        <button type="submit" className="btn btn--primary" disabled={state === "saving"}>{current ? "Update rating" : "Save rating"}</button>
+        {state === "saved" && <span className="mono subtle" role="status">Saved</span>}
+        {typeof state === "object" && <span className="small" role="alert">{state.error}</span>}
+      </div>
     </form>
   );
 }

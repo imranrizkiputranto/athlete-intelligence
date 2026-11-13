@@ -1,5 +1,5 @@
 // Typed calls to the FastAPI server. In development Vite proxies /api to :8080.
-import type { Explanation, Rpe, Run, RunDetail } from "./types";
+import type { EvalSummary, Explanation, Question, Rpe, Run, RunDetail, RunTiming, UploadEvent } from "./types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
@@ -20,6 +20,10 @@ const json = (method: string, data: unknown): RequestInit => ({
 export const api = {
   runs: () => request<Run[]>("/api/runs"),
   run: (id: string) => request<RunDetail>(`/api/runs/${id}`),
+  summary: () => request<EvalSummary>("/api/eval/summary"),
+  uploads: () => request<UploadEvent[]>("/api/eval/uploads"),
+  runTimings: () => request<RunTiming[]>("/api/eval/runs"),
+  questions: () => request<Question[]>("/api/questions"),
   setRpe: (id: string, rpe: { rpe: number; duration_min: number | null; note: string | null }) =>
     request<Rpe>(`/api/runs/${id}/rpe`, json("PUT", rpe)),
   uploadHr: (id: string, file: File) => {
@@ -30,7 +34,8 @@ export const api = {
   moveFile: (fileId: string, runId: string) =>
     request<{ run_id: string }>(`/api/files/${fileId}`, json("PATCH", { run_id: runId })),
   reprocess: (id: string) => request<{ ok: boolean }>(`/api/runs/${id}/process`, { method: "POST" }),
-  explain: (id: string) => request<Explanation>(`/api/runs/${id}/explanations`, { method: "POST" }),
+  explain: (id: string, questionId: string) =>
+    request<Explanation>(`/api/runs/${id}/explanations`, json("POST", { question_id: questionId })),
   rate: (expId: string, usefulness: number, accurate: boolean | null) =>
     request(`/api/explanations/${expId}`, json("PATCH", { usefulness, accurate })),
 };

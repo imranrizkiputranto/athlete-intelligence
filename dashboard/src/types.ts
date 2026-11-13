@@ -91,6 +91,8 @@ export interface NumberCheckItem {
 export interface Explanation {
   id: string;
   created_at: string;
+  question_id?: string;
+  question?: string;
   model?: string;
   model_requested?: string;
   text?: string;
@@ -108,4 +110,51 @@ export interface RunDetail {
   hr_files: HrFile[];
   analysis: AnalysisDoc | null;
   explanations: Explanation[];
+}
+
+export interface Question {
+  id: string;
+  text: string;
+}
+
+export interface EvalSummary {
+  runs: { total: number; processed: number; failed: number; median_upload_to_processed_s: number | null };
+  uploads: {
+    attempts: number; accepted: number; rejected: number; success_rate: number | null;
+    bytes_stored: number; median_kbps: number | null;
+  };
+  explanations: {
+    total: number; failed: number; numbers_checked: number; numbers_unmatched: number;
+    median_latency_ms: number | null; total_cost_usd: number; mean_usefulness: number | null; rated: number;
+  };
+  latest_run: {
+    id: string; started_at: string | null; created_at: string; status: RunStatus; pods: string[];
+    source?: string; run?: Analysis["run"]; metrics?: Metric[];
+  } | null;
+}
+
+export interface UploadEvent {
+  id: string;
+  kind: "pod" | "hr";
+  received_at: string;
+  pod_id?: string;
+  file_name: string;
+  bytes_received: number;
+  duration_ms?: number;
+  throughput_kbps?: number | null;
+  status_code: number;
+  result: "saved" | "duplicate" | "rejected";
+  error?: string | null;
+  run_id?: string | null;
+}
+
+export interface RunTiming {
+  id: string;
+  created_at: string;
+  status: RunStatus;
+  pods: string[];
+  processing_s?: number;
+  upload_to_processed_s?: number;
+  analysis_source?: string;
+  error?: string | null;
 }

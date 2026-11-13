@@ -1,29 +1,78 @@
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Link, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import "@fontsource/space-grotesk/400.css";
+import "@fontsource/space-grotesk/500.css";
+import "@fontsource/space-grotesk/600.css";
+import "@fontsource/space-grotesk/700.css";
+import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/jetbrains-mono/500.css";
+import "./tokens.css";
+import "./styles.css";
+import Nav from "./components/Nav";
+import Home from "./pages/Home";
 import RunsList from "./pages/RunsList";
 import RunPage from "./pages/RunPage";
-import "./styles.css";
+import SystemLog from "./pages/SystemLog";
 
-function App() {
+/** Scroll to #hash after navigation, or to the top on a new page. */
+function ScrollManager() {
+  const { pathname, hash } = useLocation();
+  useEffect(() => {
+    if (hash) {
+      const t = setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView(), 50);
+      return () => clearTimeout(t);
+    }
+    window.scrollTo(0, 0);
+  }, [pathname, hash]);
+  return null;
+}
+
+function Layout() {
   return (
-    <BrowserRouter>
-      <header className="topbar">
-        <Link to="/" className="brand">Running Pod</Link>
-        <span className="muted">Load-Aware Run Coach</span>
-      </header>
-      <main className="page">
-        <Routes>
-          <Route path="/" element={<RunsList />} />
-          <Route path="/runs/:runId" element={<RunPage />} />
-        </Routes>
+    <>
+      <a href="#main" className="btn btn--primary skip">Skip to content</a>
+      <ScrollManager />
+      <Nav />
+      <main id="main">
+        <Outlet />
       </main>
-    </BrowserRouter>
+      <footer className="footer">
+        <div className="footer-inner">
+          <span className="mono subtle">© 2026 Imran Rizki Putranto · DESE71003 Sensing and IoT · Imperial College London</span>
+          <span className="row mono subtle">
+            <Link to="/runs">Run log</Link>
+            <Link to="/system">System log</Link>
+            <a href="#main">Back to top ↑</a>
+          </span>
+        </div>
+      </footer>
+    </>
+  );
+}
+
+function NotFound() {
+  return (
+    <section className="wrap page stack">
+      <span className="eyebrow mono">404</span>
+      <h1 style={{ fontSize: 48 }}>Nothing here.</h1>
+      <Link className="btn btn--primary" to="/" style={{ justifySelf: "start" }}>Back to the overview</Link>
+    </section>
   );
 }
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <BrowserRouter>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route path="/" element={<Home />} />
+          <Route path="/runs" element={<RunsList />} />
+          <Route path="/runs/:runId" element={<RunPage />} />
+          <Route path="/system" element={<SystemLog />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
   </StrictMode>,
 );

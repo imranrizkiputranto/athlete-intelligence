@@ -2,6 +2,7 @@ import { useEffect, useState, type ChangeEvent } from "react";
 import { api } from "../api";
 import { fmtBytes, fmtDate } from "../format";
 import type { Run, RunDetail } from "../types";
+import { Icon } from "./ui";
 
 export default function FilesPanel({ detail, onChange }: { detail: RunDetail; onChange: () => void }) {
   const [otherRuns, setOtherRuns] = useState<Run[]>([]);
@@ -14,7 +15,7 @@ export default function FilesPanel({ detail, onChange }: { detail: RunDetail; on
   async function move(fileId: string, target: string) {
     if (!target) return;
     await api.moveFile(fileId, target);
-    setMsg("File moved; both runs are being reprocessed.");
+    setMsg("File moved. Both runs are being reprocessed.");
     onChange();
   }
 
@@ -24,7 +25,7 @@ export default function FilesPanel({ detail, onChange }: { detail: RunDetail; on
     setMsg("Uploading…");
     try {
       await api.uploadHr(detail.run.id, file);
-      setMsg(`${file.name} uploaded.`);
+      setMsg(`${file.name} uploaded. Reprocessing.`);
       onChange();
     } catch (err) {
       setMsg((err as Error).message);
@@ -33,7 +34,8 @@ export default function FilesPanel({ detail, onChange }: { detail: RunDetail; on
   }
 
   const moveSelect = (fileId: string) => (
-    <select defaultValue="" onChange={(e) => move(fileId, e.target.value)}>
+    <select className="input" style={{ minHeight: 36, padding: "4px 8px", width: "auto" }} defaultValue=""
+      aria-label="Move this file to another run" onChange={(e) => move(fileId, e.target.value)}>
       <option value="">Move to…</option>
       <option value="new">A new run</option>
       {otherRuns.map((r) => (
@@ -43,33 +45,51 @@ export default function FilesPanel({ detail, onChange }: { detail: RunDetail; on
   );
 
   return (
-    <details className="card">
-      <summary><h2 className="inline">Files ({detail.pod_files.length + detail.hr_files.length})</h2></summary>
-      <table className="files">
-        <thead><tr><th>File</th><th>Pod</th><th>Size</th><th>CRC-32</th><th>Uploaded</th><th /></tr></thead>
-        <tbody>
-          {detail.pod_files.map((f) => (
-            <tr key={f.id}>
-              <td>{f.stored_name}</td><td>{f.pod_id}{f.foot ? ` (${f.foot})` : ""}</td><td>{fmtBytes(f.bytes)}</td>
-              <td className="mono">{f.crc32}</td><td>{fmtDate(f.uploaded_at)}</td><td>{moveSelect(f.id)}</td>
-            </tr>
-          ))}
-          {detail.hr_files.map((f) => (
-            <tr key={f.id}>
-              <td>{f.original_name}</td><td>heart rate</td><td>{fmtBytes(f.bytes)}</td><td />
-              <td>{fmtDate(f.uploaded_at)}</td><td>{moveSelect(f.id)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="small">
-        Add heart rate (Sensor Logger export, .csv or .zip):{" "}
-        <input type="file" accept=".csv,.zip" onChange={uploadHr} />
-      </p>
-      <p className="small">
-        <button type="button" className="chip" onClick={() => api.reprocess(detail.run.id).then(onChange)}>Reprocess</button>
-      </p>
-      {msg && <p className="muted small">{msg}</p>}
-    </details>
+    <section className="stack-sm" aria-labelledby="files-title">
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <div className="stack-sm" style={{ gap: 4 }}>
+          <span className="eyebrow mono">Data</span>
+          <h2 id="files-title" className="card-title">Files in this run</h2>
+        </div>
+        <div className="row">
+          <label className="btn btn--sm" style={{ cursor: "pointer" }}>
+            <Icon.upload /> Add heart rate
+            <input type="file" accept=".csv,.zip" onChange={uploadHr} className="sr-only" />
+          </label>
+          <button type="button" className="btn btn--sm" onClick={() => api.reprocess(detail.run.id).then(onChange)}>
+            <Icon.refresh /> Reprocess
+          </button>
+        </div>
+      </div>
+      <div className="table-wrap">
+        <table className="log">
+          <caption className="sr-only">Files grouped into this run</caption>
+          <thead><tr><th className="mono">File</th><th className="mono">Source</th><th className="mono num">Size</th><th className="mono">CRC-32</th><th className="mono">Uploaded</th><th /></tr></thead>
+          <tbody>
+            {detail.pod_files.map((f) => (
+              <tr key={f.id}>
+                <td className="mono">{f.stored_name}</td>
+                <td className="mono">{f.pod_id}{f.foot ? ` · ${f.foot}` : ""}</td>
+                <td className="mono num">{fmtBytes(f.bytes)}</td>
+                <td className="mono">{f.crc32}</td>
+                <td className="mono">{fmtDate(f.uploaded_at)}</td>
+                <td>{moveSelect(f.id)}</td>
+              </tr>
+            ))}
+            {detail.hr_files.map((f) => (
+              <tr key={f.id}>
+                <td className="mono">{f.original_name}</td>
+                <td className="mono">heart rate</td>
+                <td className="mono num">{fmtBytes(f.bytes)}</td>
+                <td />
+                <td className="mono">{fmtDate(f.uploaded_at)}</td>
+                <td>{moveSelect(f.id)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mono subtle">Heart rate: Sensor Logger export (.csv or .zip). {msg}</p>
+    </section>
   );
 }

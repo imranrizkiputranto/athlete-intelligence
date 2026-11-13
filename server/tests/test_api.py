@@ -128,3 +128,13 @@ def test_check_numbers_reads_text_fields():
     assert by["2026"]["matched"] and by["08"]["matched"] and by["31"]["matched"]
     assert by["2026"]["json_path"] == "run.start_utc (text)"
     assert not by["77"]["matched"]
+
+
+def test_eval_summary_and_questions(client):
+    s = client.get("/api/eval/summary").json()
+    assert s["uploads"]["attempts"] >= 1 and 0 <= s["uploads"]["success_rate"] <= 1
+    assert s["latest_run"]["id"].startswith("run_")
+    ids = [q["id"] for q in client.get("/api/questions").json()]
+    assert "explain" in ids
+    run_id = s["latest_run"]["id"]
+    assert client.post(f"/api/runs/{run_id}/explanations", json={"question_id": "nope"}).status_code == 400

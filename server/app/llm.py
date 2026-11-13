@@ -20,7 +20,7 @@ import httpx
 
 from .config import settings
 
-PROMPT_VERSION = "explain-v0.1"
+PROMPT_VERSION = "explain-v0.2"
 
 SYSTEM_PROMPT = """You explain one running session to the runner who ran it, using only the JSON you are given.
 The JSON holds metrics computed from foot-mounted motion sensors and a heart-rate strap.
@@ -31,7 +31,15 @@ Rules:
 3. If something the runner might expect is not in the JSON, say it was not measured. Never guess.
 4. Mention any data-quality notes in the JSON that affect how much to trust a metric.
 5. No medical advice and no diagnosis. Plain British English, friendly and concise.
-6. Format: three short paragraphs (overall session; what changed from the early to the late part of the run; data quality), at most 200 words in total."""
+6. Answer the runner's question directly, in at most three short paragraphs and 200 words."""
+
+# Suggested questions on the dashboard. Fixed presets keep the RQ4 evaluation
+# comparable across runs; free-typed questions come later (kickoff item 6).
+PRESET_QUESTIONS: dict[str, str] = {
+    "explain": "Explain this session to me: how it went overall, what changed from the early to the late part of the run, and how much to trust the data.",
+    "late_change": "What changed between the early and the late part of my run?",
+    "data_quality": "How reliable is the data from this run, and what should I be careful about?",
+}
 
 
 def llm_view(analysis: dict) -> dict:
@@ -39,11 +47,11 @@ def llm_view(analysis: dict) -> dict:
     return {k: v for k, v in analysis.items() if k not in ("series",)}
 
 
-def build_messages(analysis: dict) -> list[dict]:
+def build_messages(analysis: dict, question: str = PRESET_QUESTIONS["explain"]) -> list[dict]:
     payload = json.dumps(llm_view(analysis), indent=1, ensure_ascii=False)
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": f"Analysis JSON for my run:\n```json\n{payload}\n```\nExplain this session to me."},
+        {"role": "user", "content": f"Analysis JSON for my run:\n```json\n{payload}\n```\n{question}"},
     ]
 
 
@@ -96,10 +104,11 @@ class LlmNotConfigured(RuntimeError):
     pass
 
 
-async def explain(analysis: dict) -> dict:
+async def explain(analysis: dict, question_id: str = "explain") -> dict:
     if not settings.openrouter_api_key or not settings.openrouter_model:
         raise LlmNotConfigured("Set OPENROUTER_API_KEY and OPENROUTER_MODEL in server/.env")
-    messages = build_messages(analysis)
+    question = PRESET_QUESTIONS[question_id]
+    messages = build_messages(analysis, question)
     body = {"model": settings.openrouter_model, "messages": messages, "temperature": 0.2,
             "usage": {"include": True}}
     t0 = time.perf_counter()
@@ -120,6 +129,8 @@ async def explain(analysis: dict) -> dict:
         "model": data.get("model"),
         "response_id": data.get("id"),
         "prompt_version": PROMPT_VERSION,
+        "question_id": question_id,
+        "question": question,
         "request": {"messages": messages, "temperature": body["temperature"]},
         "text": text,
         "usage": usage,

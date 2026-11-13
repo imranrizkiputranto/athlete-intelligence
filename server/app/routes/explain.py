@@ -9,8 +9,21 @@ from ..db import get_db, new_id, now, out
 router = APIRouter()
 
 
+class ExplainIn(BaseModel):
+    question_id: str = "explain"
+
+
+@router.get("/questions")
+async def list_questions():
+    """Suggested questions shown as chips on the run page."""
+    return [{"id": k, "text": v} for k, v in llm.PRESET_QUESTIONS.items()]
+
+
 @router.post("/runs/{run_id}/explanations")
-async def create_explanation(run_id: str):
+async def create_explanation(run_id: str, body: ExplainIn | None = None):
+    question_id = (body or ExplainIn()).question_id
+    if question_id not in llm.PRESET_QUESTIONS:
+        raise HTTPException(400, f"unknown question_id; use one of {sorted(llm.PRESET_QUESTIONS)}")
     db = get_db()
     run = await db.runs.find_one({"_id": run_id})
     if run is None:
@@ -19,12 +32,12 @@ async def create_explanation(run_id: str):
         raise HTTPException(409, "run has no analysis yet")
     analysis = await db.analyses.find_one({"_id": run["analysis_id"]})
     try:
-        result = await llm.explain(analysis["analysis"])
+        result = await llm.explain(analysis["analysis"], question_id)
     except llm.LlmNotConfigured as e:
         raise HTTPException(503, str(e))
     except Exception as e:
         await db.explanations.insert_one({"_id": new_id("exp"), "run_id": run_id, "analysis_id": run["analysis_id"],
-                                          "created_at": now(), "error": str(e)[:1000]})
+                                          "created_at": now(), "question_id": question_id, "error": str(e)[:1000]})
         raise HTTPException(502, f"LLM call failed: {e}")
     doc = {"_id": new_id("exp"), "run_id": run_id, "analysis_id": run["analysis_id"], "created_at": now(),
            "rating": None, **result}

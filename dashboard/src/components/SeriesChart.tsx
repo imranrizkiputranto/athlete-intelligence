@@ -1,16 +1,12 @@
-import { CartesianGrid, Legend, Line, LineChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import type { Series } from "../types";
+import { CartesianGrid, Line, LineChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import type { Analysis, Series } from "../types";
 
-const COLOURS = ["#1d6fb8", "#c4622d", "#2e8b57", "#7a4fb5"];
+// Series colours read the theme tokens, so charts follow light and dark mode.
+const COLOURS = ["var(--accent)", "var(--ink)", "var(--ink-subtle)"];
+const DASH = [undefined, "6 4", "2 4"];
 
-interface Segments {
-  early?: { start_s: number; end_s: number };
-  late?: { start_s: number; end_s: number };
-}
-
-export default function SeriesChart({ series, segments }: { series: Series; segments?: Segments }) {
+export default function SeriesChart({ series, segments }: { series: Series; segments?: Analysis["segments"] }) {
   const keys = Object.keys(series.values);
-  // Recharts wants one object per x value: { min: 0.5, left: 241, right: 243 }
   const rows = series.t_s.map((t, i) => {
     const row: Record<string, number> = { min: +(t / 60).toFixed(2) };
     for (const k of keys) row[k] = series.values[k][i];
@@ -18,28 +14,36 @@ export default function SeriesChart({ series, segments }: { series: Series; segm
   });
 
   return (
-    <div className="card">
-      <h2>
-        {series.label} <span className="muted small">({series.unit})</span>
-      </h2>
-      <ResponsiveContainer width="100%" height={220}>
-        <LineChart data={rows} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
-          <XAxis dataKey="min" type="number" domain={["dataMin", "dataMax"]} unit=" min" tick={{ fontSize: 12 }} />
-          <YAxis domain={["auto", "auto"]} tick={{ fontSize: 12 }} width={44} />
-          <Tooltip formatter={(v: number) => `${v} ${series.unit}`} labelFormatter={(m: number) => `${m} min`} />
-          {segments?.early && (
-            <ReferenceArea x1={segments.early.start_s / 60} x2={segments.early.end_s / 60} fill="#1d6fb8" fillOpacity={0.06} label={{ value: "early", position: "insideTop", fontSize: 11 }} />
-          )}
-          {segments?.late && (
-            <ReferenceArea x1={segments.late.start_s / 60} x2={segments.late.end_s / 60} fill="#c4622d" fillOpacity={0.06} label={{ value: "late", position: "insideTop", fontSize: 11 }} />
-          )}
-          {keys.length > 1 && <Legend />}
+    <figure className="card chart-card" style={{ margin: 0 }}>
+      <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+        <h3>{series.label} <span className="mono subtle">{series.unit}</span></h3>
+        <div className="legend mono subtle">
+          {keys.length > 1 && keys.map((k, i) => (
+            <span key={k}><i style={{ background: COLOURS[i % COLOURS.length] }} />{k}</span>
+          ))}
+          {segments?.early && <span><i style={{ background: "var(--surface-2)", border: "1px solid var(--rule)" }} />early / late</span>}
+        </div>
+      </div>
+      <ResponsiveContainer width="100%" height={240}>
+        <LineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
+          <CartesianGrid stroke="var(--rule)" strokeDasharray="2 6" vertical={false} />
+          <XAxis dataKey="min" type="number" domain={["dataMin", "dataMax"]} unit=" min"
+            tick={{ fontSize: 11, fill: "var(--ink-subtle)", fontFamily: "var(--font-mono)" }} stroke="var(--rule)" />
+          <YAxis domain={["auto", "auto"]} width={48}
+            tick={{ fontSize: 11, fill: "var(--ink-subtle)", fontFamily: "var(--font-mono)" }} stroke="var(--rule)" />
+          <Tooltip
+            contentStyle={{ background: "var(--surface)", border: "2px solid var(--line)", borderRadius: 8, boxShadow: "3px 3px 0 var(--shadow)", fontFamily: "var(--font-mono)", fontSize: 12 }}
+            labelStyle={{ color: "var(--ink-subtle)" }}
+            formatter={(v: number, name: string) => [`${v} ${series.unit}`, name]}
+            labelFormatter={(m: number) => `${m} min`} />
+          {segments?.early && <ReferenceArea x1={segments.early.start_s / 60} x2={segments.early.end_s / 60} fill="var(--ink)" fillOpacity={0.05} />}
+          {segments?.late && <ReferenceArea x1={segments.late.start_s / 60} x2={segments.late.end_s / 60} fill="var(--accent)" fillOpacity={0.1} />}
           {keys.map((k, i) => (
-            <Line key={k} dataKey={k} stroke={COLOURS[i % COLOURS.length]} dot={false} strokeWidth={2} isAnimationActive={false} />
+            <Line key={k} dataKey={k} stroke={COLOURS[i % COLOURS.length]} strokeDasharray={DASH[i % DASH.length]}
+              dot={false} strokeWidth={2.5} isAnimationActive={false} />
           ))}
         </LineChart>
       </ResponsiveContainer>
-    </div>
+    </figure>
   );
 }

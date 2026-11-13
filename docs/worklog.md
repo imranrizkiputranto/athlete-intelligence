@@ -146,3 +146,71 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Later 13 Nov: LLM model set to `openrouter/free` (OpenRouter's free-models router, which picks a free model at random per request; the model that answered is stored per explanation). Called directly with `httpx`, no LLM framework, so prompt, response, usage and timing are logged for RQ4. First key in `server/.env` was not an OpenRouter key (401); replaced by Imran. A real explanation call is not yet confirmed.
 - 13 Nov, evening: first real explanation confirmed by Imran on the sample (fixture) run: `openrouter/free` routed to `recursive/flint-v1.0:free`, 46.7 s, 4,623 tokens, cost $0; number check flagged 3 of 24 numbers (`2026`, `11`, `31`), which are parts of the start date and time. These come from a text field in the JSON, so they are false positives of the checker, not model errors. The earlier 401 attempt (wrong key) is stored as a failed explanation. Importing the two phone runs (22 Oct, 27 Oct) is deferred until the Pipeline is done (Imran).
 - 13 Nov: number checker now also reads numbers inside JSON text fields (dates, times, notes), tagged "(text)" in `json_path`; new test added (10 of 10 pass). The stored explanation was re-checked: 0 of 24 numbers unmatched (was 3).
+
+## 2026-11-13 (Claude Code, Pipeline thread)
+
+**Design, contract, readers and quality checks** (T, R)
+- Read: HANDOVER, project log (scope v0.4, RQ v0.4, decisions, pilot run 1), Lecture 4 notes, slides s.16, 17, 31 to 37, 45 to 50 and transcript L228 to 270, L598 to 720, L858 to 884; `03-assessment-prep.md`; `pod-data-file.md`; `upload.md`; `server/app/pipeline.py`.
+- Wrote `docs/analysis-design.md` and `docs/contracts/analysis-output.md` (draft v0.1). Imran's answers (13 Nov): runs mainly on the treadmill, so matched pace uses a treadmill speed schedule in the run notes (GPS on for outdoor runs); the App uploads the whole Sensor Logger export (HR is timed through the phone's jump marker, since a 1 Hz strap cannot show jumps); the Pipeline writes the findings and the LLM refines them without changing numbers.
+- Threshold run 27 Oct (Imran): treadmill, RPE 6, warm-up about 7 to 8 min, 2 × 15 min with about 3 min recovery, phone in a thigh pocket (compression tights), three jumps at the start only (none at the end).
+- **Sensor Logger units established from the data** (threshold run): `Accelerometer.csv` + `Gravity.csv` matches `AccelerometerUncalibrated.csv` × 9.79 (median magnitude ratio; per-axis r 0.98 to 0.9997), so `Accelerometer.csv` is gravity-removed acceleration in m/s², `Gravity.csv` m/s² (median |g| 9.807), uncalibrated total acceleration in g. Not yet confirmed against Sensor Logger's documentation; the reader re-checks it on every file. This corrects the kickoff note's guess that `Accelerometer.csv` was in g.
+- Code (pipeline 0.1.0): `analysis/runpod/{config,streams,quality,pipeline,__main__}.py`, `readers/{sensorlogger,pod}.py`, `analysis/config/pipeline.toml`, `analysis/tests/` (16 tests), `analysis/requirements.txt`, `analysis/README.md`. `runpod/__init__.py` (Firmware's file) gained a usage line and `__version__`.
+- `analyse_run(pod_files, hr_files, phone_export_dirs, run_notes)` keeps the server's current call working: an HR file inside a Sensor Logger export pulls in the whole export.
+- Test change: the plateau (clipping without known full scale) rule first flagged a pod at rest, because quantised noise repeats small values. It now only counts plateaus at |value| ≥ 4 g (acc) or about 500 °/s (gyro); new test for noise at rest.
+- **Results** (`python3 -m runpod run ...`, outputs in `data/processed/runs/`, git-ignored):
+
+| Run | Stream | Samples | Measured rate | Interval median, max (ms) | Gaps | Kept | Notes |
+| :--- | :--- | ---: | ---: | :--- | ---: | ---: | :--- |
+| Easy 22 Oct | phone IMU | 334,091 | 99.418 Hz (nominal 100, −0.58%) | 10.059, 10.202 | 0 | 100% | no HR in export (caveat `no_hr`); peak |a| 95.2 m/s², no plateaus |
+| Threshold 27 Oct | phone IMU | 246,279 | 99.422 Hz (−0.58%) | 10.058, 10.061 | 0 | 100% | peak |a| 79.3 m/s², no plateaus; 41.3 min |
+| Threshold 27 Oct | COROS HR | 2,475 | 1.001 Hz | 975, 1,755 | 0 (> 3 s) | 100% | 81 to 178 bpm, median 167; 0 out of range |
+
+- Session load (threshold): RPE 6 × 41.3 min = 248 AU (recording length; marker-to-marker once sync exists).
+- Next: stage 3 sync (jump detection; start marker only on 27 Oct, so drift `not_computed`), stage 4 segments, cadence and HR drift on the threshold run.
+- 13 Nov, later: alignment of the server fixture and dashboard types with `docs/contracts/analysis-output.md` is ON HOLD until the Pipeline thread finishes the pipeline (Imran). Import of the two phone runs waits for the same point. Meanwhile: dashboard redesign to a polished public-facing site using Imran's personal-website design system.
+
+## 2026-11-13, later (Claude Code, Pipeline thread)
+
+**Pipeline 0.2.0: sync, segments, cadence, HR metrics, findings** (T, R)
+- Threshold run speeds (Imran): warm-up and recovery jog about 7.2 km/h, reps 10.9 km/h (5:30 min/km). Run notes kept outside the repo for now (Claude scratchpad, `threshold_run_notes.json`).
+- **Independent check before building** (script reading the raw CSVs with no `runpod` code): sample counts, rates, longest intervals and HR range identical to the pipeline's; per-30 s cadence and HR showed warm-up, both reps and the recovery.
+- **Sync** (`runpod/sync.py`): marker = three |a| peaks 0.30 to 0.80 s apart after a quiet spell (std below half the run's median 2 s std), in the first or last 120 s. Found on both runs: easy 22 Oct at 18.5, 19.0, 19.5 s and 3356.0, 3356.5, 3357.0 s (matches the pilot log, found independently on 22 Oct); threshold 27 Oct at 15.9, 16.4, 16.9 s and **2474.7, 2475.2, 2475.7 s (55, 79, 100 m/s²): an end marker after all**, although Imran remembered none; to confirm with him. Cross-clock alignment, cross-correlation refinement and drift tested on synthetic data (pod clock 3 s late and 200 ppm fast: recovered within 30 ppm, markers within 15 ms).
+- **Cadence** (`runpod/cadence.py`): spectral (20 s windows, 5 s hop, parabolic peak interpolation) plus a fine running mask (4 s windows, 1 s hop: running if the dominant frequency in 1.5 to 4 Hz is at least 2.3 Hz and std at least 3 m/s²). Two fixes from the data: walking around the jumps (about 125 steps/min) first passed as running, so the band starts at 2.3 Hz; 20 s windows smeared short stops, hence the fine mask. Foot pods search half the band and double it (one cycle per stride); untested on pod data.
+- **Segments** (`runpod/segments.py`): schedule times taken from the start of running; inner boundaries snapped to a stop (each stop serves only its nearest boundary, a bug found by the synthetic test) or placed at the best cadence change point. Threshold: warm-up 10.3 to 466.8 s, rep 1 466.8 to 1381.3 s, a 37 s walking spell 1381.3 to 1418.3 s (stride rhythm below running while the treadmill slowed; to confirm with Imran), recovery jog to 1571.8 s, rep 2 to 2439.3 s (run clock, zero at the first start jump). Easy run: two running blocks either side of the treadmill stop (1924.6 to 1944.6 s), 171.2 and 171.6 steps/min (pilot: 171).
+- **Metrics** (`runpod/metrics.py`): moving-block bootstrap CIs (60 s blocks) because HR and cadence series are autocorrelated (Lecture 4 s.32 to 35); medians when skew above 1. HR metrics leave out 15 s at segment ends (boundary uncertainty; the synthetic test recovered a planted 0.5 bpm/min drift only after this trim). Foot-only metrics emitted as `not_valid` for phone data.
+- **Findings** (`runpod/findings.py`): rule-written; a check confirms every number in a finding appears in `llm_input`; a planted invented number is caught in the tests.
+- Bugs found and fixed in this session: a variable clash multiplied cadence by an FFT bin index (about 84,000 steps/min; caught on the real run); bpm changes rounded to whole numbers (now 0.1).
+- Tests: 21 pass (new `tests/test_stages.py` with synthetic sessions of known boundaries, drift and clock error).
+- **Threshold run results** (phone in thigh pocket; RPE 6; 41.0 min marker to marker; load 246 AU):
+
+| Segment | Cadence (steps/min) | HR mean (bpm) |
+| :--- | ---: | ---: |
+| Warm-up | 170.8 | 142 |
+| Rep 1 | 175.5 | 168 |
+| Recovery jog | 172.6 | 148 |
+| Rep 2 | 176.4 | 167 |
+
+  HR drift within rep 1 0.28 bpm/min (95% CI 0.12 to 0.54), rep 2 0.19 bpm/min; late (last 5 min of rep 2) vs early (min 2 to 7 of rep 1): HR +0.4 bpm (CI includes 0), cadence +0.8% (CI 0.6 to 1.0). One run, phone data: descriptive only.
+- Not done: gait events (stage 5), contact time vs HR cross-correlation, and the stale output folder `data/processed/runs/2026-10-27_0653_threshold-run-2x15/` from the 0.1.0 run (removal blocked by a safety check; Imran can delete it).
+
+**Correction, same evening: no end markers** (T, R)
+- Imran confirmed he did **no** jumps at the end of the 27 Oct run, so the "end marker" above (2474.7 to 2475.7 s) was a false positive. Cause found in the data: real jump markers show a flight phase (|a| 0.5 to 1.3 m/s²) before **each** of the three landings; the end events have none before the first peak (5.6 m/s² on 27 Oct, 6.4 m/s² on 22 Oct), i.e. two flights, likely a hop off the belt.
+- The easy run's "end jumps at about 3356 s" (pilot log, my reading on 22 Oct, never confirmed by Imran) has the same signature and is now also rejected; to confirm with Imran.
+- Fix: `sync.flight_max_ms2 = 3.0` within `flight_search_s = 0.45` before every landing; start and end searches limited to their own half of the recording (a short synthetic run exposed the overlap). New test `test_step_off_without_first_flight_is_not_a_marker`; real-run tests now assert no end marker on either run. 22 tests pass.
+- Effect: both runs `marker_missing_end`; durations back to recording length (threshold 41.3 min, load 248 AU; easy 56.0 min). Segments, metrics and findings unchanged (phone-only runs share one clock, so no drift correction was involved).
+- The 37 s not-running spell on 27 Oct: 23:17 to 23:54 into the recording (1381.3 to 1418.3 s after the first start jump), right at the end of rep 1.
+
+**Dashboard redesign: public project site** (13 Nov, App thread) (I, S, R)
+- Imran's choices: landing page plus app (SOP Opera pattern); logs = run log and system log; dark-first product look using his personal-website design system (`Cowork OS/Career/Personal Website/design/tokens.css`, copied unchanged to `dashboard/src/tokens.css`; Space Grotesk and JetBrains Mono self-hosted via @fontsource; 2px outlines, hard offset shadows, green accent; light mode toggle remembered); assistant-style explanation on the run page.
+- Pages: `/` landing (hero with a live latest-session widget, the question with the Apte 2021 contact-time finding, six-stage how-it-works, evaluation with RQ1 to RQ5 and live RQ4/RQ5 numbers, architecture flow and protocol-layer table, about and privacy), `/runs` run log, `/runs/:id` run page (metrics with early vs late bars, theme-aware charts with early/late bands, assistant, CR-10 RPE scale, data quality, files), `/system` system log (upload events including rejections, processing times). Sticky nav with section highlighting, mobile menu, skip link, 404.
+- Assistant: suggested questions only (`explain`, `late_change`, `data_quality`, fixed server-side presets so RQ4 stays comparable); thinking steps track the real request, then the reply streams word by word; numbers highlighted if verified, dashed if not; model, latency, cost and a 1 to 5 rating under each answer. Typed questions show a "coming soon" card (free chat is kickoff item 6, later).
+- Server: `GET /api/eval/summary` (headline RQ4/RQ5 numbers and the latest run), `GET /api/questions`, explanations accept `question_id` (prompt `explain-v0.2`, question stored per explanation). Tests 11 of 11 pass.
+- Checked in the browser: desktop 1440 and mobile 375 (no horizontal scroll), dark and light; a live `late_change` question answered by an OpenRouter free model in about 55 s with every number verified. Fixed during checks: menu button visible on desktop, oversized icons, architecture flow overflow, page gutters on mobile, run-page split not stacking on mobile, sub-second times shown as 0.0 s.
+- Not done: Lighthouse and accessibility audit; contrast of the green accent on the light theme follows the design system's rules (accent never used as text on cream).
+
+**Correction to the correction: both runs do have end markers** (T, R)
+- Imran was unsure about 22 Oct and asked whether the data shows it. Traced the endings as sequences of flight phases and impacts: both endings (22 Oct from 3356 s, 27 Oct from 2474.7 s) show standing still for about 3 s (1 s std 0.3 to 0.6 m/s²), a push-off (55 to 60 m/s²), then three flight→landing cycles: flights 0.16 to 0.21 s near free fall (0.1 to 1.3 m/s²), landings 0.45 to 0.51 s apart, the same signature as the known start jumps.
+- The earlier "no flight before the first landing" was my error: the peak-based detector took the strong push-off as the first landing and dropped the soft third landing (34 and 43 m/s², below its 45 m/s² threshold).
+- Detector rebuilt on flight→landing cycles (`sync._flights`; config `flight_max_ms2`, `flight_merge_s`, `flight_min_s`, `landing_search_s`, `landing_min_ms2_phone = 25`); the peak-height threshold is gone. Markers: 27 Oct landings 15.89, 16.37, 16.87 s and **2475.21, 2475.66, 2476.13 s**; 22 Oct 18.52, 18.99, 19.45 s and **3356.49, 3356.96, 3357.47 s**. Durations marker to marker: 41.0 and 55.6 min (threshold load 246 AU).
+- **The 27 Oct ending contradicts Imran's memory** (he recalled no end jumps); the data shows the three-jump signature after standing still. Recorded as the data's reading, not as fact.
+- Tests: two-flight sequence rejected; push-off plus soft last landing accepted; real-run tests assert end markers on both runs. 23 pass.

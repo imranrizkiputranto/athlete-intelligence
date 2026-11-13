@@ -142,6 +142,58 @@ async def eval_uploads(limit: int = 1000):
     return [out(d) for d in docs]
 
 
+def _median(values: list[float]) -> float | None:
+    v = sorted(x for x in values if x is not None)
+    if not v:
+        return None
+    m = len(v) // 2
+    return v[m] if len(v) % 2 else (v[m - 1] + v[m]) / 2
+
+
+@router.get("/eval/summary")
+async def eval_summary():
+    """Headline evaluation numbers for the landing page (RQ4, RQ5)."""
+    db = get_db()
+    runs = await db.runs.find({}, {"status": 1, "upload_to_processed_s": 1}).to_list(None)
+    pod_events = await db.upload_events.find({"kind": "pod"}, {"result": 1, "throughput_kbps": 1,
+                                                               "bytes_received": 1}).to_list(None)
+    exps = await db.explanations.find({}, {"error": 1, "latency_ms": 1, "number_check": 1, "cost_usd": 1,
+                                           "rating": 1}).to_list(None)
+    ok = [e for e in pod_events if e.get("result") in ("saved", "duplicate")]
+    saved = [e for e in pod_events if e.get("result") == "saved"]
+    good_exps = [e for e in exps if not e.get("error")]
+    numbers = sum((e.get("number_check") or {}).get("total", 0) for e in good_exps)
+    unmatched = sum((e.get("number_check") or {}).get("unmatched", 0) for e in good_exps)
+    ratings = [e["rating"]["usefulness"] for e in good_exps if e.get("rating")]
+    latest = await db.runs.find_one(sort=[("created_at", -1)])
+    latest_metrics = None
+    if latest and latest.get("analysis_id"):
+        a = await db.analyses.find_one({"_id": latest["analysis_id"]}, {"analysis.metrics": 1, "analysis.run": 1,
+                                                                        "source": 1})
+        if a:
+            latest_metrics = {"source": a.get("source"), "run": a["analysis"].get("run"),
+                              "metrics": (a["analysis"].get("metrics") or [])[:4]}
+    return {
+        "runs": {"total": len(runs), "processed": sum(r.get("status") == "processed" for r in runs),
+                 "failed": sum(r.get("status") == "failed" for r in runs),
+                 "median_upload_to_processed_s": _median([r.get("upload_to_processed_s") for r in runs])},
+        "uploads": {"attempts": len(pod_events), "accepted": len(ok),
+                    "rejected": len(pod_events) - len(ok),
+                    "success_rate": round(len(ok) / len(pod_events), 3) if pod_events else None,
+                    "bytes_stored": sum(e.get("bytes_received") or 0 for e in saved),
+                    "median_kbps": _median([e.get("throughput_kbps") for e in saved])},
+        "explanations": {"total": len(exps), "failed": len(exps) - len(good_exps),
+                         "numbers_checked": numbers, "numbers_unmatched": unmatched,
+                         "median_latency_ms": _median([e.get("latency_ms") for e in good_exps]),
+                         "total_cost_usd": round(sum(e.get("cost_usd") or 0 for e in good_exps), 6),
+                         "mean_usefulness": round(sum(ratings) / len(ratings), 2) if ratings else None,
+                         "rated": len(ratings)},
+        "latest_run": ({"id": latest["_id"], "started_at": latest.get("started_at"),
+                        "created_at": latest.get("created_at"), "status": latest.get("status"),
+                        "pods": latest.get("pods", []), **(latest_metrics or {})} if latest else None),
+    }
+
+
 @router.get("/eval/runs")
 async def eval_runs():
     """Per-run timings for RQ5: upload to processed result."""

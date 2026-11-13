@@ -1,11 +1,20 @@
 <!doctype html>
-<html lang="en-GB">
+<html lang="en-GB" data-theme="dark" data-accent="green">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Running Pod</title>
+    <meta name="description" content="Running Pod: foot-mounted IMU pods, a heart-rate strap and a Python pipeline that measure how running form changes with fatigue, explained by an LLM with every number checked." />
+    <title>Running Pod · Load-Aware Run Coach</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script>
+      // Dark by default; remember the visitor's choice. Runs before paint to avoid a flash.
+      try {
+        var t = localStorage.getItem("runpod-theme");
+        if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
   </head>
-  <body>
+  <body class="canvas-grid">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
