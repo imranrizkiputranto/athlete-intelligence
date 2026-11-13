@@ -49,13 +49,18 @@ def build_messages(analysis: dict) -> list[dict]:
 
 # ------------------------------------------------------------------ number check
 NUM_RE = re.compile(r"(?<![\w.])[-+−]?\d+(?:[.,]\d+)?(?![\w])")
+# Inside JSON text values (dates, times, notes) every digit group counts, e.g.
+# "2026-11-14T08:31:02Z" gives 2026, 11, 14, 08, 31, 02.
+TEXT_NUM_RE = re.compile(r"\d+(?:\.\d+)?")
 
 
 def _walk(obj: Any, path: str = "") -> list[tuple[str, float]]:
     found: list[tuple[str, float]] = []
     if isinstance(obj, bool) or obj is None:
         return found
-    if isinstance(obj, (int, float)):
+    if isinstance(obj, str):
+        found += [(f"{path} (text)", float(m.group(0))) for m in TEXT_NUM_RE.finditer(obj)]
+    elif isinstance(obj, (int, float)):
         if math.isfinite(obj):
             found.append((path, float(obj)))
     elif isinstance(obj, dict):

@@ -119,3 +119,12 @@ def test_check_numbers():
     assert not by["999"]  # series are not sent to the model
     assert not by["5.5"]
     assert c["unmatched"] == 2
+
+
+def test_check_numbers_reads_text_fields():
+    analysis = {"run": {"start_utc": "2026-11-14T08:31:02Z"}, "metrics": [{"value": 252.0}]}
+    c = check_numbers("Your run on 14/11/2026 at 08:31 averaged 252 ms; 77 is invented.", analysis)
+    by = {i["text"]: i for i in c["numbers"]}
+    assert by["2026"]["matched"] and by["08"]["matched"] and by["31"]["matched"]
+    assert by["2026"]["json_path"] == "run.start_utc (text)"
+    assert not by["77"]["matched"]
