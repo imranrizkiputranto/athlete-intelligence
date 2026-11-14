@@ -359,3 +359,11 @@ mark.num-bad { background: transparent; color: var(--bad); border-bottom: 2px da
   .a-body { padding: var(--s-16); }
   .a-head, .a-foot { padding-left: var(--s-16); padding-right: var(--s-16); }
 }
+
+/* Evaluation: CSV export list */
+.exports .list-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s-16); padding: var(--s-16) var(--s-24); color: var(--ink); }
+.exports .list-row:first-child { border-top: 0; }
+.exports .list-row:last-child { border-bottom: 0; }
+.exports .list-row:hover { background: var(--surface-2); }
+.exports .list-row svg { width: 18px; height: 18px; color: var(--ink-subtle); }
+.exports .list-row:hover svg { color: var(--accent); }

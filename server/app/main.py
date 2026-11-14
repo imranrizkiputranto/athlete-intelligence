@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import db
 from .config import settings
-from .routes import explain, runs, upload
+from .routes import evaluation, explain, runs, upload
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -31,6 +31,7 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.cors_list(), allow_met
 app.include_router(upload.router)
 app.include_router(runs.router, prefix="/api")
 app.include_router(explain.router, prefix="/api")
+app.include_router(evaluation.router, prefix="/api")
 
 
 @app.get("/")

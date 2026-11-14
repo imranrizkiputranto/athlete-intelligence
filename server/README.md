@@ -47,6 +47,7 @@ Raw 500 Hz samples never go into MongoDB. No time series collection for now: the
 | POST | `/api/runs/{id}/explanations` | LLM explanation (OpenRouter), stored with prompt, model, response, usage, cost, latency, number check |
 | PATCH | `/api/explanations/{id}` | Runner's usefulness rating 1 to 5 (RQ4) |
 | GET | `/api/eval/uploads`, `/api/eval/runs` | Upload log and per-run timings (RQ5) |
+| GET | `/api/eval/tables/{name}`, `/api/eval/tables/{name}.csv` | Evaluation tables as JSON or CSV: `rq3_runs`, `rq4_models`, `rq4_explanations`, `rq5_uploads`, `rq5_runs` |
 
 ## Pipeline hook
 
@@ -60,7 +61,7 @@ The server's environment includes the Pipeline's libraries (numpy, pandas, scipy
 
 Model: `openrouter/free` (OpenRouter's free-models router, OpenAI-compatible chat completions). It picks a free model at random for each request, so the model that actually answered is stored per explanation and shown on the dashboard; RQ4 results are therefore per model, not for one fixed model. Called directly with `httpx`, no LLM framework, so the exact prompt, response, usage and timing are logged.
 
-Only the analysis JSON is sent, with the `series` arrays removed. The prompt (`app/llm.py`, version `explain-v0.1`) tells the model to copy numbers exactly from the JSON and not to calculate new ones. Every number in the reply is then matched against the JSON (`check_numbers`), allowing rounding; unmatched numbers are flagged on the dashboard for manual review. This is health data going to a third party (OpenRouter and the model's host); free models may log prompts. Covered in the evaluation.
+Only the analysis's `llm_input` block is sent (the Pipeline's findings, the metrics behind them and the caveats; no raw data, series or device IDs). The prompt (`app/llm.py`, version `explain-v0.3`) asks the model to refine the Pipeline's findings without adding, changing or rounding numbers or adding causes. Every number in the reply is matched against `llm_input` (`check_numbers`) and reported as found, rounded or not found; the dashboard marks each one. This is health data going to a third party (OpenRouter and the model's host); free models may log prompts. Covered in the evaluation.
 
 ## Security (local only)
 

@@ -192,3 +192,38 @@ def test_runs_list_has_card_summary(client):
     assert [m["id"] for m in s["headline"]][0] == "cadence_spm.whole.both"
     assert s["top_finding"]["id"] == "F1" and len(s["changes"]) == 4
     assert s["spark"]["id"] == "contact_time_ms_left" and 0 < len(s["spark"]["values"]) <= 200
+
+
+def test_eval_tables_and_csv(client):
+    rq3 = client.get("/api/eval/tables/rq3_runs").json()
+    assert rq3 and rq3[0]["movement_source"] in ("phone", "foot pods") and "session_load_au" in rq3[0]
+    from app.routes.evaluation import RQ3_COLUMNS
+    assert [c for c, _, _ in RQ3_COLUMNS] == [k for k in rq3[0] if k not in ("run_id", "analysis_source")]
+    for name in ("rq4_models", "rq4_explanations", "rq5_uploads", "rq5_runs"):
+        assert client.get(f"/api/eval/tables/{name}").status_code == 200
+    up = client.get("/api/eval/tables/rq5_uploads").json()
+    assert any(r["result"] not in ("saved", "duplicate") for r in up)  # failures stay in the export
+    r = client.get("/api/eval/tables/rq5_runs.csv")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    assert "attachment" in r.headers["content-disposition"]
+    assert r.text.splitlines()[0].startswith("run_id,created_at,status")
+    assert client.get("/api/eval/tables/nope.csv").status_code == 404
+
+
+def test_rq3_columns_match_pipeline():
+    import sys
+    from app.config import REPO_ROOT
+    sys.path.insert(0, str(REPO_ROOT / "analysis"))
+    from runpod.compare import COLUMNS
+    from app.routes.evaluation import RQ3_COLUMNS
+    assert RQ3_COLUMNS == COLUMNS
+
+
+def test_reanalysis_keeps_upload_to_result(client):
+    import time
+    run = next(r for r in client.get("/api/eval/tables/rq5_runs").json() if r["status"] == "processed")
+    before = run["upload_to_processed_s"]
+    time.sleep(1.2)
+    client.post(f"/api/runs/{run['run_id']}/process")
+    after = next(r for r in client.get("/api/eval/tables/rq5_runs").json() if r["run_id"] == run["run_id"])
+    assert after["upload_to_processed_s"] == before

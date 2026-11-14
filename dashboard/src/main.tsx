@@ -15,6 +15,7 @@ import Home from "./pages/Home";
 import RunsList from "./pages/RunsList";
 import RunPage from "./pages/RunPage";
 import SystemLog from "./pages/SystemLog";
+import Evaluation from "./pages/Evaluation";
 
 /** Scroll to #hash after navigation, or to the top on a new page. */
 function ScrollManager() {
@@ -44,6 +45,7 @@ function Layout() {
           <span className="label">© 2026 Imran Rizki Putranto · DESE71003 Sensing and IoT · Imperial College London</span>
           <span className="row label">
             <Link to="/runs">Run log</Link>
+            <Link to="/evaluation">Evaluation</Link>
             <Link to="/system">System log</Link>
             <a href="#main">Back to top ↑</a>
           </span>
@@ -71,6 +73,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/" element={<Home />} />
           <Route path="/runs" element={<RunsList />} />
           <Route path="/runs/:runId" element={<RunPage />} />
+          <Route path="/evaluation" element={<Evaluation />} />
           <Route path="/system" element={<SystemLog />} />
           <Route path="*" element={<NotFound />} />
         </Route>

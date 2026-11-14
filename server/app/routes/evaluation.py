@@ -1,0 +1,197 @@
+"""Evaluation tables across runs, for the report: RQ3, RQ4 and RQ5, each as JSON and as CSV.
+
+    GET /api/eval/tables/{name}        JSON rows
+    GET /api/eval/tables/{name}.csv    the same rows as a CSV download
+
+Names: rq3_runs, rq4_models, rq4_explanations, rq5_uploads, rq5_runs.
+Every value is copied from a stored analysis, explanation or log entry; the only arithmetic
+is counting, summing and taking medians across rows. Descriptive only (RQ3: no significance
+testing with 3 to 5 runs, project log S2).
+"""
+
+import csv
+import io
+from datetime import datetime
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
+
+from ..db import get_db
+from ..pipeline import KNOWN_CONTRACTS
+
+router = APIRouter()
+
+# Same columns as analysis/runpod/compare.py, so the App table and the Pipeline's
+# runs_summary.csv agree. (column, metric id or analysis field, unit)
+RQ3_COLUMNS = [
+    ("date", "run.date_local", ""),
+    ("session", "run.session.type", ""),
+    ("rpe", "run.rpe", ""),
+    ("duration_min", "run.duration_min", "min"),
+    ("session_load_au", "run.session_load_au", "AU"),
+    ("contact_late_vs_early_left_pct", "contact_time_ms.late_vs_early.left", "%"),
+    ("contact_late_vs_early_right_pct", "contact_time_ms.late_vs_early.right", "%"),
+    ("asymmetry_change_pp", "contact_time_asymmetry.late_vs_early.both", "pp"),
+    ("hr_late_vs_early_bpm", "hr_mean_bpm.late_vs_early.both", "bpm"),
+    ("hr_drift_steady_bpm_per_min", "hr_drift_bpm_per_min.steady.both", "bpm/min"),
+    ("cadence_late_vs_early_pct", "cadence_spm.late_vs_early.both", "%"),
+    ("matched_by", "segmentation.windows.matched_by", ""),
+    ("movement_source", "movement", ""),
+]
+
+
+def _get(d, path: str):
+    for k in path.split("."):
+        if not isinstance(d, dict) or k not in d:
+            return None
+        d = d[k]
+    return d
+
+
+def _median(values):
+    v = sorted(x for x in values if x is not None)
+    if not v:
+        return None
+    m = len(v) // 2
+    return v[m] if len(v) % 2 else (v[m - 1] + v[m]) / 2
+
+
+def _iso(v):
+    return v.isoformat() if isinstance(v, datetime) else v
+
+
+async def _latest_analyses() -> list[tuple[dict, dict]]:
+    """(run, analysis) for every run whose current analysis uses a contract we know."""
+    db = get_db()
+    runs = await db.runs.find({"analysis_id": {"$exists": True}}).sort("created_at", 1).to_list(None)
+    ids = [r["analysis_id"] for r in runs]
+    by_id = {a["_id"]: a async for a in db.analyses.find({"_id": {"$in": ids}})}
+    pairs = []
+    for r in runs:
+        doc = by_id.get(r["analysis_id"])
+        a = (doc or {}).get("analysis") or {}
+        if a.get("contract") in KNOWN_CONTRACTS:
+            pairs.append((r, {**a, "_source": doc.get("source")}))
+    return pairs
+
+
+async def rq3_runs() -> list[dict]:
+    """RQ3: per run, session load next to the late-vs-early changes."""
+    rows = []
+    for run, a in await _latest_analyses():
+        metrics = {m["id"]: m for m in a.get("metrics", [])}
+        row = {"run_id": run["_id"], "analysis_source": a["_source"]}
+        for col, key, _ in RQ3_COLUMNS:
+            if key == "movement":
+                row[col] = "foot pods" if (a.get("stages") or {}).get("gait") == "done" else "phone"
+            elif key in metrics:
+                m = metrics[key]
+                row[col] = m.get("value") if m.get("status") in ("ok", "caveat") else None
+            else:
+                row[col] = _get(a, key)
+        rows.append(row)
+    return sorted(rows, key=lambda r: r.get("date") or "")
+
+
+async def rq4_explanations() -> list[dict]:
+    """RQ4: one row per LLM call, failures included."""
+    docs = await get_db().explanations.find({}, {"request": 0, "text": 0, "pipeline_findings": 0, "usage": 0}) \
+        .sort("created_at", 1).to_list(None)
+    rows = []
+    for e in docs:
+        nc = e.get("number_check") or {}
+        rating = e.get("rating") or {}
+        rows.append({
+            "explanation_id": e["_id"], "run_id": e.get("run_id"), "created_at": _iso(e.get("created_at")),
+            "model_requested": e.get("model_requested"), "model": e.get("model"),
+            "prompt_version": e.get("prompt_version"), "question_id": e.get("question_id"),
+            "ok": not e.get("error"), "numbers": nc.get("total"),
+            "numbers_found": (nc["total"] - nc.get("unmatched", 0)) if "total" in nc else None,
+            "numbers_rounded": nc.get("rounded"), "numbers_not_found": nc.get("unmatched"),
+            "latency_ms": e.get("latency_ms"), "cost_usd": e.get("cost_usd"),
+            "usefulness": rating.get("usefulness"), "accurate": rating.get("accurate"),
+            "error": (e.get("error") or "")[:200] or None,
+        })
+    return rows
+
+
+async def rq4_models() -> list[dict]:
+    """RQ4: explanation calls grouped by the model that answered and the prompt version."""
+    groups: dict[tuple, list[dict]] = {}
+    for r in await rq4_explanations():
+        key = (r["model"] or r["model_requested"] or "unknown", r["prompt_version"] or "unknown")
+        groups.setdefault(key, []).append(r)
+    rows = []
+    for (model, prompt), rs in sorted(groups.items()):
+        ok = [r for r in rs if r["ok"]]
+        rated = [r["usefulness"] for r in ok if r["usefulness"] is not None]
+        rows.append({
+            "model": model, "prompt_version": prompt, "calls": len(rs), "failed": len(rs) - len(ok),
+            "numbers": sum(r["numbers"] or 0 for r in ok),
+            "numbers_found": sum(r["numbers_found"] or 0 for r in ok),
+            "numbers_rounded": sum(r["numbers_rounded"] or 0 for r in ok),
+            "numbers_not_found": sum(r["numbers_not_found"] or 0 for r in ok),
+            "answers_all_found": sum(1 for r in ok if r["numbers_not_found"] == 0),
+            "median_latency_ms": _median([r["latency_ms"] for r in ok]),
+            "total_cost_usd": round(sum(r["cost_usd"] or 0 for r in ok), 6),
+            "rated": len(rated), "mean_usefulness": round(sum(rated) / len(rated), 2) if rated else None,
+        })
+    return rows
+
+
+async def rq5_uploads() -> list[dict]:
+    """RQ5: every upload attempt, oldest first (upload.md section 7)."""
+    fields = ["received_at", "kind", "pod_id", "file_name", "run_id", "status_code", "result", "error",
+              "bytes_expected", "bytes_received", "duration_ms", "throughput_kbps", "crc_claimed",
+              "crc_computed", "pod_fw", "pod_rssi_dbm", "pod_vbat_v"]
+    docs = await get_db().upload_events.find().sort("received_at", 1).to_list(None)
+    return [{"upload_id": d["_id"], **{f: _iso(d.get(f)) for f in fields}} for d in docs]
+
+
+async def rq5_runs() -> list[dict]:
+    """RQ5: per run, how long from the last upload to a result, and how much data was kept."""
+    db = get_db()
+    runs = await db.runs.find().sort("created_at", 1).to_list(None)
+    ids = [r["analysis_id"] for r in runs if r.get("analysis_id")]
+    quality = {a["_id"]: (a.get("analysis") or {}).get("quality") or {}
+               async for a in db.analyses.find({"_id": {"$in": ids}}, {"analysis.quality": 1})}
+    rows = []
+    for r in runs:
+        streams = (quality.get(r.get("analysis_id")) or {}).get("streams") or {}
+        kept = {k: s.get("samples_kept_pct") for k, s in streams.items() if isinstance(s, dict)}
+        rows.append({
+            "run_id": r["_id"], "created_at": _iso(r.get("created_at")), "status": r.get("status"),
+            "pods": "+".join(r.get("pods") or []), "analysis_source": r.get("analysis_source"),
+            "first_upload_at": _iso(r.get("first_upload_at")), "last_upload_at": _iso(r.get("last_upload_at")),
+            "processing_s": r.get("processing_s"), "upload_to_processed_s": r.get("upload_to_processed_s"),
+            "streams": len(kept),
+            "samples_kept_min_pct": min((v for v in kept.values() if v is not None), default=None),
+            "error": (r.get("error") or "")[:200] or None,
+        })
+    return rows
+
+
+TABLES = {"rq3_runs": rq3_runs, "rq4_models": rq4_models, "rq4_explanations": rq4_explanations,
+          "rq5_uploads": rq5_uploads, "rq5_runs": rq5_runs}
+
+
+def to_csv(rows: list[dict]) -> str:
+    buf = io.StringIO()
+    if rows:
+        w = csv.DictWriter(buf, fieldnames=list(rows[0].keys()), lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+    return buf.getvalue()
+
+
+@router.get("/eval/tables/{name}")
+async def table(name: str):
+    as_csv = name.endswith(".csv")
+    key = name.removesuffix(".csv")
+    if key not in TABLES:
+        raise HTTPException(404, f"unknown table; choose one of {', '.join(TABLES)}")
+    rows = await TABLES[key]()
+    if not as_csv:
+        return rows
+    return Response(to_csv(rows), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="runpod_{key}.csv"'})

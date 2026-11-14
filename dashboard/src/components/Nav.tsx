@@ -5,6 +5,7 @@ import { Icon } from "./ui";
 const LINKS = [
   { to: "/", label: "Overview", icon: Icon.home, end: true },
   { to: "/runs", label: "Training", icon: Icon.activity, end: false },
+  { to: "/evaluation", label: "Evaluation", icon: Icon.chart, end: false },
   { to: "/system", label: "System", icon: Icon.server, end: false },
 ];
 

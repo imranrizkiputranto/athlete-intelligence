@@ -77,8 +77,12 @@ async def process_run(run_id: str) -> None:
         "analysis_contract": analysis.get("contract"),
         "processed_at": t1,
         "processing_s": (t1 - t0).total_seconds(),
-        "upload_to_processed_s": (t1 - last_upload).total_seconds(),
     }
+    # RQ5 measures the first result after the last upload; a later re-analysis (new RPE or
+    # notes, a newer pipeline) keeps that value instead of counting the hours since the upload.
+    prev = run.get("processed_at")
+    if prev is None or run.get("last_upload_at") is None or prev < run["last_upload_at"] or run.get("status") == "failed":
+        update["upload_to_processed_s"] = (t1 - last_upload).total_seconds()
     # A phone-only run has no pod clock: take the start time the Pipeline found.
     start_utc = (analysis.get("run") or {}).get("start_utc")
     if not run.get("started_at") and start_utc:

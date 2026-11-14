@@ -15,6 +15,7 @@ export const Icon = {
   sun: () => (<svg viewBox="0 0 24 24" {...stroke} aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>),
   home: () => (<svg viewBox="0 0 24 24" {...stroke} aria-hidden="true"><path d="M3 11l9-7 9 7" /><path d="M5 10v10h14V10" /></svg>),
   activity: () => (<svg viewBox="0 0 24 24" {...stroke} aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg>),
+  chart: () => (<svg viewBox="0 0 24 24" {...stroke} aria-hidden="true"><path d="M4 20V4" /><path d="M4 20h16" /><circle cx="9" cy="14" r="1.5" /><circle cx="13" cy="10" r="1.5" /><circle cx="18" cy="7" r="1.5" /></svg>),
   server: () => (<svg viewBox="0 0 24 24" {...stroke} aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2" /><rect x="3" y="13" width="18" height="7" rx="2" /><path d="M7 7.5h.01M7 16.5h.01" /></svg>),
   upload: () => (<svg viewBox="0 0 24 24" {...stroke} aria-hidden="true"><path d="M12 16V4" /><path d="M7 9l5-5 5 5" /><path d="M4 20h16" /></svg>),
   refresh: () => (<svg viewBox="0 0 24 24" {...stroke} aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 5v6h-6" /></svg>),

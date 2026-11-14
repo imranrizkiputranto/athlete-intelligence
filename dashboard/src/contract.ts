@@ -15,6 +15,8 @@ export const CAVEAT_TEXT: Record<string, string> = {
   gaps_present: "There are gaps in the data inside a comparison window.",
   skewed_distribution: "Values were skewed, so medians are used.",
   short_window: "A comparison window is shorter than configured.",
+  drift_measure_ours: "HR drift: the idea (heart rate rising at a constant speed) is sourced, but the bpm per minute slope is this project's own measure, and drift often starts only after 15 to 20 min.",
+  msdi_method: "Foot angles use the simpler MSDI method (Falbriard 2020): about 4° high at landing and less reliable for forefoot strikers.",
   definition_unsourced: "The definition of this metric is not yet backed by a source read in full.",
   autocorrelated_series: "The series are autocorrelated, so the effective sample is small.",
   exploratory_small_n: "Few minutes or runs: descriptive only.",
@@ -33,7 +35,7 @@ export const CAVEAT_TEXT: Record<string, string> = {
   no_run_notes: "No speed schedule entered, so segments are running blocks between stops.",
   no_steady_segment: "No steady segment, so there is no early vs late comparison.",
   ct_known_bias: "Contact time reads about 15 ms short of a force plate with this method (Falbriard 2018); no correction is applied.",
-  outside_validated_speed: "The matched speed is outside the method's validated 10 to 20 km/h.",
+  outside_validated_speed: "The matched speed is outside the method's validated range (contact time 10 to 20 km/h, foot angles 8 to 16 km/h).",
 };
 
 export const caveatText = (code: string) => CAVEAT_TEXT[code] ?? code.replace(/_/g, " ");
@@ -53,6 +55,7 @@ const QUANTITY_LABEL: Record<string, string> = {
   contact_time_ms: "Contact time",
   contact_time_asymmetry: "Asymmetry",
   foot_strike_angle_deg: "Foot strike",
+  preactivation_angle_deg: "Pre-landing angle",
   hr_mean_bpm: "Heart rate",
   hr_max_bpm: "Max heart rate",
   hr_drift_bpm_per_min: "HR drift",

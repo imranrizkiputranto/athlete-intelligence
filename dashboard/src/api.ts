@@ -1,5 +1,5 @@
 // Typed calls to the FastAPI server. In development Vite proxies /api to :8080.
-import type { EvalSummary, Explanation, Question, Rpe, Run, RunDetail, RunNotes, RunTiming, UploadEvent } from "./types";
+import type { EvalSummary, Rq3Row, Rq4ModelRow, Rq5RunRow, Explanation, Question, Rpe, Run, RunDetail, RunNotes, RunTiming, UploadEvent } from "./types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
@@ -23,6 +23,9 @@ export const api = {
   summary: () => request<EvalSummary>("/api/eval/summary"),
   uploads: () => request<UploadEvent[]>("/api/eval/uploads"),
   runTimings: () => request<RunTiming[]>("/api/eval/runs"),
+  rq3: () => request<Rq3Row[]>("/api/eval/tables/rq3_runs"),
+  rq4: () => request<Rq4ModelRow[]>("/api/eval/tables/rq4_models"),
+  rq5: () => request<Rq5RunRow[]>("/api/eval/tables/rq5_runs"),
   questions: () => request<Question[]>("/api/questions"),
   createRun: () => request<{ run_id: string }>("/api/runs", { method: "POST" }),
   setNotes: (id: string, notes: RunNotes) => request<RunNotes>(`/api/runs/${id}/notes`, json("PUT", notes)),
@@ -41,3 +44,6 @@ export const api = {
   rate: (expId: string, usefulness: number, accurate: boolean | null) =>
     request(`/api/explanations/${expId}`, json("PATCH", { usefulness, accurate })),
 };
+
+/** Link to a CSV export of an evaluation table (the browser downloads it). */
+export const csvUrl = (table: string) => `/api/eval/tables/${table}.csv`;

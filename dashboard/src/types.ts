@@ -254,3 +254,23 @@ export interface RunTiming {
   analysis_source?: string;
   error?: string | null;
 }
+
+// Evaluation tables (server/app/routes/evaluation.py), one row per run, call or upload.
+export interface Rq3Row {
+  run_id: string; analysis_source: string; date: string | null; session: string | null; rpe: number | null;
+  duration_min: number | null; session_load_au: number | null;
+  contact_late_vs_early_left_pct: number | null; contact_late_vs_early_right_pct: number | null;
+  asymmetry_change_pp: number | null; hr_late_vs_early_bpm: number | null;
+  hr_drift_steady_bpm_per_min: number | null; cadence_late_vs_early_pct: number | null;
+  matched_by: string | null; movement_source: string;
+}
+export interface Rq4ModelRow {
+  model: string; prompt_version: string; calls: number; failed: number; numbers: number; numbers_found: number;
+  numbers_rounded: number; numbers_not_found: number; answers_all_found: number;
+  median_latency_ms: number | null; total_cost_usd: number; rated: number; mean_usefulness: number | null;
+}
+export interface Rq5RunRow {
+  run_id: string; created_at: string; status: RunStatus; pods: string; analysis_source: string | null;
+  processing_s: number | null; upload_to_processed_s: number | null; streams: number;
+  samples_kept_min_pct: number | null; error: string | null;
+}
