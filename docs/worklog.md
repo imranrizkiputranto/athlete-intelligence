@@ -282,3 +282,11 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Across-run table (`python3 -m runpod compare`): one row per analysis JSON with RPE, load and the late-vs-early markers; CSV and Markdown in `data/processed/summary/`. Report figures not built.
 - `provenance.processing_s` added (3.6 s for the 27 Oct run on this laptop); run-notes template `analysis/config/run_notes.example.json`.
 - 40 tests pass; both phone runs unchanged apart from the new fields.
+
+**Pipeline 0.4.1: asymmetry and HR drift definitions sourced** (R)
+- Read in full (PDFs in `Project/papers/`): Siebers et al. 2021, Glassbrook et al. 2018, Takayama and Aoyagi 2025, Ferri Marini et al. 2022; ledger in `docs/analysis-design.md` section 9.
+- Asymmetry = Siebers 2021 Eq. 1 symmetry index, exactly the formula already used, so `definition_unsourced` is dropped from `contact_time_asymmetry.*`; no threshold applied (the common 15% comes from a paper not read).
+- HR drift: the idea is sourced (HR rising at constant speed, Takayama 2025 p.1); the slope is our measure, so the caveat is now `drift_measure_ours`, whose text also notes drift often starts only after 15 to 20 min (Ferri Marini 2022 p.7).
+- Contract change log updated, plus Imran's 14 Nov decision that v0.1 is in force as built. App: add display text for `drift_measure_ours`.
+- `llm_input.caveats` now includes the text of metric-level caveats too (before, the LLM saw only their codes), so the drift explanation reaches it.
+- Both phone runs rerun: all metric values and findings identical; 27 Oct gains the drift caveat text in `llm_input`; number check clean. 40 tests pass.

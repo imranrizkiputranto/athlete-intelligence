@@ -12,7 +12,7 @@ The Pipeline: raw run files in, one analysis JSON per run out (`docs/contracts/a
 | `config/pipeline.toml` | Every threshold and setting; its SHA-256 goes into each output | Pipeline thread |
 | `tests/` | pytest; synthetic data with known answers, plus the real phone runs if present | Pipeline thread |
 
-Stages built (pipeline 0.4.0, 14 Nov 2026): 1 readers, 2 quality, 3 sync (`sync.py`), 4 running mask, cadence and segments (`cadence.py`, `segments.py`), 5 gait events after Falbriard et al. 2018 (`gait.py`; tested on synthetic pod data only), 6 metrics (`metrics.py`), 7 findings and `llm_input` (`findings.py`). Also: foot pitch angles (MSDI, Falbriard 2020), contact time vs HR cross-correlation (`relationships.py`), across-run table (`python3 -m runpod compare`, `compare.py`), run-notes template `config/run_notes.example.json`. Remaining work: `docs/analysis-design.md` section 6.
+Stages built (pipeline 0.4.1, 14 Nov 2026): 1 readers, 2 quality, 3 sync (`sync.py`), 4 running mask, cadence and segments (`cadence.py`, `segments.py`), 5 gait events after Falbriard et al. 2018 (`gait.py`; tested on synthetic pod data only), 6 metrics (`metrics.py`), 7 findings and `llm_input` (`findings.py`). Also: foot pitch angles (MSDI, Falbriard 2020), contact time vs HR cross-correlation (`relationships.py`), across-run table (`python3 -m runpod compare`, `compare.py`), run-notes template `config/run_notes.example.json`. Remaining work: `docs/analysis-design.md` section 6.
 
 ## Run
 

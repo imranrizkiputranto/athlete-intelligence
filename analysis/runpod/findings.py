@@ -16,7 +16,9 @@ CAVEAT_TEXT = {
     "phone_not_foot": "Contact time, asymmetry and foot-strike angle were not measured: movement data came from a phone in a pocket, not a foot pod.",
     "speed_from_run_notes": "Pace matching uses the treadmill speed the runner entered, not a measured speed.",
     "no_speed_matched_by_cadence": "No speed was recorded, so early and late were matched by cadence instead of speed.",
-    "definition_unsourced": "The heart-rate drift definition is provisional (not yet backed by a source).",
+    "drift_measure_ours": ("Heart-rate drift means heart rate rising while speed stays the same; the bpm-per-minute "
+                           "slope is this project's own way of measuring it. Drift often only starts after about "
+                           "15 to 20 minutes, so a short rep can show little."),
     "hr_shared_clock": "Heart rate is timed by the phone's clock; Bluetooth delay is unknown.",
     "marker_missing_end": "No jump marker was found at the end of the run.",
     "marker_missing_start": "No jump marker was found at the start of the run.",
@@ -152,7 +154,9 @@ def build_llm_input(run: dict, windows: dict, findings: list[dict], metrics_list
                      "window_min": cfg["windows"]["window_min"]} if windows else None),
         "findings": findings,
         "metrics": mets,
-        "caveats": [CAVEAT_TEXT[c] for c in caveat_codes if c in CAVEAT_TEXT],
+        # run-level caveats, then those carried by the metrics the LLM sees (text, not just codes)
+        "caveats": [CAVEAT_TEXT[c] for c in dict.fromkeys(list(caveat_codes) + [c for m in mets for c in m.get("caveats") or []])
+                    if c in CAVEAT_TEXT],
         "not_available": not_avail,
         "rules": ("Only state numbers that appear above, with their units. Keep every number exactly as given. "
                   "Do not infer causes. Say when something was not measured."),

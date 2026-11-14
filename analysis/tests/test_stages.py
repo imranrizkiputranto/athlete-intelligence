@@ -126,6 +126,7 @@ def test_metrics_recover_known_hr_drift_and_findings_are_traceable():
     M = {m["id"]: m for m in mets}
     drift = [m for m in mets if m["id"].startswith("hr_drift_bpm_per_min.seg")]
     assert len(drift) == 2 and all(m["value"] == pytest.approx(0.5, abs=0.05) for m in drift)
+    assert all(m["caveats"] == ["drift_measure_ours"] for m in drift)
     assert M["contact_time_ms.whole.both"]["status"] == "not_valid"
     assert M["cadence_spm.late_vs_early.both"]["value"] == pytest.approx(0.0, abs=0.5)
 
@@ -133,6 +134,7 @@ def test_metrics_recover_known_hr_drift_and_findings_are_traceable():
     findings = build_findings(mets, seg["windows"], seg["segments"], cfg)
     llm = build_llm_input({"date_local": "2026-11-13", "session": SESSION_NOTES}, seg["windows"], findings, mets,
                           ["phone_not_foot"], cfg)
+    assert any("own way of measuring" in c for c in llm["caveats"])
     assert findings and unmatched_numbers(llm) == []
     for f in findings:                                     # findings never cite unusable metrics
         assert all(M[i]["status"] in ("ok", "caveat") for i in f["metric_ids"])

@@ -12,8 +12,14 @@ block_s), not from treating samples as independent. Skew is checked per window; 
 skew_limit the median is used instead of the mean, and the metric says so.
 
 HR drift = least-squares slope of HR against time within a steady segment, after
-settle_min. This definition is background knowledge, not yet from a source read in
-full, hence the caveat `definition_unsourced`.
+settle_min. The idea (cardiovascular drift: HR rising while running speed stays
+constant) is from Takayama and Aoyagi 2025, p.1; the slope in bpm/min is our own
+measure of it, and drift often appears only after about 15 to 20 min (Ferri Marini
+et al. 2022, p.7), hence the caveat `drift_measure_ours`.
+
+Contact-time asymmetry = (right - left) / mean(left, right) x 100, the symmetry index of
+Siebers et al. 2021, Eq. 1 (p.2). No "clinically significant" threshold is applied.
+Ledger: docs/analysis-design.md section 9.
 
 Written by Claude Code (AI), 2026-11-13.
 """
@@ -141,7 +147,7 @@ def compute_metrics(seg: dict, cad: pd.DataFrame, hr: pd.DataFrame | None, *, fo
                     bs = boot_slope(th2, yh2, _block_len(th2, block_s), cfg, rng) * 60
                     out.append(metric(f"hr_drift_bpm_per_min.{s['id']}.both",
                                       f"Heart-rate drift within {s['label']}", slope, "bpm/min", len(yh2),
-                                      ci=_ci(bs), caveats=["definition_unsourced"],
+                                      ci=_ci(bs), caveats=["drift_measure_ours"],
                                       method=(f"least-squares slope of HR vs time after the first "
                                               f"{cfg['windows']['settle_min']:g} min, last {trim:g} s left out; moving-block bootstrap "
                                               f"95% CI ({block_s:g} s blocks)"),
@@ -153,7 +159,7 @@ def compute_metrics(seg: dict, cad: pd.DataFrame, hr: pd.DataFrame | None, *, fo
         wts = np.array([m["n"] for m in drifts], float)
         val = float(np.sum(wts * np.array([m["value"] for m in drifts])) / wts.sum())
         out.append(metric("hr_drift_bpm_per_min.steady.both", "Heart-rate drift, steady segments (weighted mean)",
-                          val, "bpm/min", int(wts.sum()), caveats=["definition_unsourced"],
+                          val, "bpm/min", int(wts.sum()), caveats=["drift_measure_ours"],
                           method="duration-weighted mean of the per-segment drift slopes",
                           segments=[m["segment"] for m in drifts]))
 
@@ -282,7 +288,7 @@ def compute_gait_metrics(out: list[dict], seg: dict, steps: dict[str, pd.DataFra
                           True, base_cav + match_cav, cfg, rng, block_s, skew_limit, "valid steps", side=side)
 
     if {"left", "right"} <= set(steps) and win:
-        # left vs right: (right - left) / mean of both x 100, per window (definition not yet sourced)
+        # left vs right: symmetry index, Siebers et al. 2021 Eq. 1 (p.2), per window
         for nm in ("early", "late"):
             L = next((m for m in out if m["id"] == f"contact_time_ms.{nm}.left"), None)
             Rm = next((m for m in out if m["id"] == f"contact_time_ms.{nm}.right"), None)
@@ -290,13 +296,14 @@ def compute_gait_metrics(out: list[dict], seg: dict, steps: dict[str, pd.DataFra
                 asym = (Rm["value"] - L["value"]) / ((Rm["value"] + L["value"]) / 2) * 100
                 out.append(metric(f"contact_time_asymmetry.{nm}.both", f"Contact-time asymmetry, {nm} window",
                                   asym, "%", (L["n"] or 0) + (Rm["n"] or 0),
-                                  caveats=base_cav + match_cav + ["definition_unsourced"],
-                                  method="(right - left) / mean(left, right) x 100 of the window values"))
+                                  caveats=base_cav + match_cav,
+                                  method=("symmetry index (right - left) / mean(left, right) x 100 of the window values "
+                                          "(Siebers et al. 2021, Eq. 1); no threshold applied")))
         ae = next((m for m in out if m["id"] == "contact_time_asymmetry.early.both"), None)
         al = next((m for m in out if m["id"] == "contact_time_asymmetry.late.both"), None)
         if ae and al:
             out.append(metric("contact_time_asymmetry.late_vs_early.both", "Contact-time asymmetry change, late vs early",
                               abs(al["value"]) - abs(ae["value"]), "%", None,
-                              caveats=base_cav + match_cav + ["definition_unsourced"],
+                              caveats=base_cav + match_cav,
                               method="|asymmetry late| - |asymmetry early|, percentage points; no CI yet"))
 

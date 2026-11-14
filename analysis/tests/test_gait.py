@@ -77,7 +77,8 @@ def test_two_pods_end_to_end_contact_time_rises(tmp_path, cfg):
     assert M["contact_time_ms.late_vs_early.right"]["value"] == pytest.approx(6.0, abs=1.0)
     assert M["contact_time_ms.late_vs_early.left"]["ci95"][0] > 0
     assert M["contact_time_asymmetry.late_vs_early.both"]["value"] > 0
-    assert "definition_unsourced" in M["contact_time_asymmetry.late.both"]["caveats"]
+    assert "definition_unsourced" not in M["contact_time_asymmetry.late.both"]["caveats"]
+    assert "Siebers" in M["contact_time_asymmetry.late.both"]["method"]
     assert "ct_known_bias" in M["contact_time_ms.whole.left"]["caveats"]
     kinds = [f["kind"] for f in out["findings"]]
     assert kinds[:2] == ["contact", "contact"]

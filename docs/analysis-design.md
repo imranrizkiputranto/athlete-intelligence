@@ -48,8 +48,8 @@ All the streams are read into one internal form: a time column in seconds on the
 | Segmentation | Running vs not running from step rate (energy in the 2 to 4 Hz step band). Stops are not-running spells of 5 s or more. Warm-up and cool-down come from the runner's planned session (e.g. "2 × 15") where given, otherwise from the HR rise and cadence. Steady segments exclude the first 60 s after any stop | Trend and stationarity (s.26) |
 | Early vs late | Compare the first vs the last 10 min of steady running (config), only at matched pace (see open question 1). For interval sessions also compare rep 1 vs the last rep | Start simple: descriptives first (s.45) |
 | Distributions | Per segment: median, IQR and skew of per-step contact time and stride time. If skew > 1 (config), use medians and say so. Early-vs-late difference with a bootstrap 95% CI over steps | CLT, skewed data needs more samples (s.17, s.50; L256 to 268) |
-| Gait (pod only) | Step events from gyroscope pitch angular rate (Falbriard 2018 p.1, via the log; to read in full first): initial contact and toe-off, then contact time, stride time and cadence. Foot-strike angle is secondary and corrected for the standing offset (Falbriard 2020 Table 1 p.8 via the log). Asymmetry between left and right medians; formula **not yet sourced** (log "still to source") | Think in time and frequency (s.45) |
-| HR drift | HR slope over steady running (bpm/min), and the early-vs-late mean HR at matched pace. The definition is background knowledge, flagged in the output until it is sourced | |
+| Gait (pod only) | Step events from gyroscope pitch angular rate (Falbriard 2018 p.1, via the log; to read in full first): initial contact and toe-off, then contact time, stride time and cadence. Foot-strike angle is secondary and corrected for the standing offset (Falbriard 2020 Table 1 p.8 via the log). Asymmetry between left and right medians: symmetry index, Siebers et al. 2021 Eq. 1 (section 9) | Think in time and frequency (s.45) |
+| HR drift | HR slope over steady running (bpm/min), and the early-vs-late mean HR at matched pace. The idea is from Takayama and Aoyagi 2025; the slope is our measure of it (caveat `drift_measure_ours`, section 9) | |
 | Relationship (RQ2) | Per-minute series of contact time, asymmetry and HR. Cross-correlation at lags of ±5 min, after removing a linear trend from each, with the lag and r reported plus a note that per-minute series are autocorrelated, so the effective n is small. Reported as exploratory. If the result isn't meaningful (fewer than 15 steady minutes, or no peak beyond the ACF band), the output says "not computed" and why | Cross-correlation "interpret, not just compute" (L604 to 610); ACF and confidence band (s.32 to 35); non-linear blind spots (s.31); sane claims, Granger only predictive (s.36 to 37; L656 to 680) |
 | Session impact (RQ3) | Per run: late-vs-early change in contact time, asymmetry and HR drift, next to session RPE × minutes. Across runs only a table and a scatter, with no significance testing (3 to 5 runs) | "Not asking for significant claims", but reason about the distribution (L256) |
 
@@ -84,8 +84,8 @@ Pipeline 0.2.1 runs end to end on phone data (stages 1 to 4, 6 for cadence and H
 
 4. **Contact time vs HR lagged cross-correlation** (RQ2): **built 14 Nov** (`relationships.py`); needs a pod run with at least 15 usable steady minutes in one segment.
 5. **Across-run script** (RQ3): **table built 14 Nov** (`python -m runpod compare`, CSV and Markdown); report figures still to do.
-6. **Sources read in full** for the asymmetry index formula and the HR drift definition (both flagged `definition_unsourced` until then).
-7. **Small items:** run-notes template (`analysis/config/run_notes.example.json`) and processing time (`provenance.processing_s`) **built 14 Nov**; Imran's approval of `analysis-output.md` (still draft v0.1) outstanding.
+6. **Sources read in full** for the asymmetry index formula and the HR drift definition: **done 14 Nov (pipeline 0.4.1)**, section 9.
+7. **Small items:** run-notes template (`analysis/config/run_notes.example.json`) and processing time (`provenance.processing_s`) **built 14 Nov**; `analysis-output.md` v0.1 treated as in force as built (Imran, 14 Nov); no separate approval step.
 
 
 ## 7. Stage 5 method: gait events (from Falbriard et al. 2018, read in full 14 Nov 2026)
@@ -120,7 +120,7 @@ Source: Falbriard M, Meyer F, Mariani B, Millet GP, Aminian K (2018) "Accurate E
 - Validated range: 10 to 20 km/h on a level treadmill. Steps outside it (e.g. our 7.2 km/h warm-up) get the caveat `outside_validated_speed`.
 - Plausibility: contact time 100 to 450 ms and stride 0.5 to 1.5 s kept; others flagged (thresholds in config; the paper's reference CT ranged 132 to 354 ms, p.5).
 - One pod gives CT, stride time and swing time; flight time and step time need both feet (Eqs 2 and 4).
-- Not from this paper: asymmetry index (still unsourced); foot-strike angle (section 8).
+- Not from this paper: asymmetry index (section 9); foot-strike angle (section 8).
 
 ## 8. Foot pitch angle (from Falbriard et al. 2020, read in full 14 Nov 2026)
 
@@ -139,4 +139,34 @@ Source: Falbriard M, Meyer F, Mariani B, Millet GP, Aminian K (2020) "Drift-Free
 | MSDI biases may not extrapolate to other runners or styles, larger biases expected for forefoot strikers; level treadmill only, not uphill or downhill | p.7, p.9 | "we would certainly expect more significant biases in the case of forefoot strikers" |
 
 **Our implementation (decisions, mine):** MSDI only, simplified to the sagittal plane (integrating the pitch rate as a planar angle rather than 3D quaternions); MinRot = the 2018 mid-stance point (minimum angular-velocity norm in 30 to 45% of the cycle). Outputs per foot: foot-strike angle at IC and pre-activation angle, with caveat `msdi_method`, and `outside_validated_speed` outside 8 to 16 km/h. No strike-type classification (the paper advises against it for MSDI). JCA not built: it needs 3D orientation and a joint-centre optimisation that we cannot validate without a reference. Unit test: a known 20° sinusoidal pitch with a 3 °/s gyro bias is recovered within 0.5°.
+
+
+## 9. Asymmetry and HR drift definitions (sources read in full 14 Nov 2026)
+
+Sources, all read in full from the PDFs in `Project/papers/`:
+- Siebers HL et al. (2021) "Comparison of different symmetry indices for the quantification of dynamic joint angles", *BMC Sports Sci Med Rehabil* 13:130, doi:10.1186/s13102-021-00355-4.
+- Glassbrook DJ et al. (2018) "The symmetry angle identifies less clinically relevant inter-limb asymmetries than the symmetry index in healthy adults", ISBS Proceedings 36:622 to 625, https://commons.nmu.edu/isbs/vol36/iss1/141 (conference paper).
+- Takayama F, Aoyagi A (2025) "Do heart rates of elite marathon runners exhibit room for drift? Implications for durability", *Front. Sports Act. Living* 7:1571498, doi:10.3389/fspor.2025.1571498 (opinion paper).
+- Ferri Marini C et al. (2022) "Effect of steady-state aerobic exercise intensity and duration on the relationship between reserves of heart rate and oxygen uptake", *PeerJ* 10:e13190, doi:10.7717/peerj.13190.
+
+**Claim ledger**
+
+| Claim | Source, where | Support |
+| :--- | :--- | :--- |
+| Symmetry index SI = (X_R − X_L) / (0.5 (X_R + X_L)) × 100% | Siebers 2021, Eq. 1, p.2 | equation |
+| SI is described as one of the most frequently used parameters | Siebers 2021, p.2 (citing Błażkiewicz and Wit 2012, not read) | secondary within the paper |
+| Siebers' data are walking and stair joint angles (n = 34 analysed), not running contact time | Siebers 2021, pp.3, 5 | methods, Table 1 |
+| The same ratio, referenced to the average of both limbs, is "SI_Average" | Glassbrook 2018, Eq. 2, p.623 | equation (left − right in the numerator) |
+| SI and the symmetry angle rank people alike but SI reads higher: 9.8 ± 7.6% vs 3.1 ± 2.4%, r = 1.000 | Glassbrook 2018, Table 1 and text, p.624 | n = 15, tibial accelerometers, sprinting |
+| The 15% "clinically significant" threshold comes from Knapik et al. 1991 and may not suit other measures | Glassbrook 2018, pp.623 to 625 | Knapik not read, so no threshold used |
+| Cardiovascular drift: HR increases despite a constant running speed | Takayama and Aoyagi 2025, p.1 | "when HR increases despite a constant running speed" |
+| Cardiac cost = HR / running speed, a potential index of drift | Takayama and Aoyagi 2025, p.1 (citing Shimazu 2020, not read) | definition |
+| Drift "generally appears after approximately 15-20 min of aerobic exercise" | Ferri Marini 2022, p.7 (citing Wingo 2015, not read) | quoted |
+| Their compliance analysis left out the first 7.5 min of each bout as initial HR kinetics | Ferri Marini 2022, p.8 | methods; n = 8, HR held constant by lowering speed |
+
+**Our implementation (decisions, mine):**
+- Asymmetry: Siebers Eq. 1 with right minus left in the numerator, so a positive value means a longer right contact. No threshold, no symmetry angle.
+- HR drift: our measure of the sourced idea is the least-squares slope of HR over a steady segment, after `settle_min`, with caveat `drift_measure_ours`. Neither paper gives a slope formula. The 2 min settle time is kept: Ferri Marini's 7.5 min served a different purpose (checking their HR target).
+- Not built: cardiac cost (an option, since treadmill speed is in the run notes).
+- Implication for our sessions: 15 min reps may sit near the onset Ferri Marini reports, so small drift values are expected.
 
