@@ -1,13 +1,16 @@
-"""LLM explanation of one run's analysis JSON (RQ4), via OpenRouter.
+"""LLM explanation of one run (RQ4), via OpenRouter, per docs/contracts/analysis-output.md section 5.
 
-Privacy: only the analysis JSON is sent (computed metrics, no raw IMU or
-heart-rate samples), and the time-series arrays are removed first. It is still
-health data sent to a third party; this is part of the RQ4/RQ5 evaluation.
+Privacy: only the analysis's `llm_input` block is sent (findings, the metrics they use,
+caveats, what was not measured, and the date): no raw samples, series, device IDs or
+wall-clock times. It is still health data sent to a third party; part of the evaluation.
 
-Checkability: the prompt tells the model to quote numbers exactly as they appear
-in the JSON. check_numbers() then finds every number in the reply and looks for
-it in the JSON (allowing rounding to the decimals the reply used). Unmatched
-numbers are candidate errors for the RQ4 error rate; a human still reviews.
+Who writes the words (Imran, 13 Nov): the Pipeline writes the findings; the model refines
+and tailors them for the runner but may not add, change or round numbers, or add causes.
+Both texts are kept, so they can be compared.
+
+Checkability: check_numbers() finds every number in the reply and looks for it in
+`llm_input`. Exact matches pass; a match only after rounding is flagged as "rounded"
+(rule broken, number not invented); anything else is "not found" (an invented claim).
 """
 
 import json
@@ -20,18 +23,20 @@ import httpx
 
 from .config import settings
 
-PROMPT_VERSION = "explain-v0.2"
+PROMPT_VERSION = "explain-v0.3"
 
-SYSTEM_PROMPT = """You explain one running session to the runner who ran it, using only the JSON you are given.
-The JSON holds metrics computed from foot-mounted motion sensors and a heart-rate strap.
+SYSTEM_PROMPT = """You write for the runner who did this session. You receive what a data pipeline computed from motion sensors and a heart-rate strap: its findings, the metrics behind them, caveats, what was not measured, and rules.
+
+Your job is to refine and tailor the pipeline's findings for the runner: put the most useful first, use plain language, link related findings, and answer the runner's question.
 
 Rules:
-1. Every number you write must appear in the JSON. Copy it exactly as written there, with its unit.
-2. Do not calculate new numbers (no new differences, ratios or percentages). If the JSON gives a change, you may quote it.
-3. If something the runner might expect is not in the JSON, say it was not measured. Never guess.
-4. Mention any data-quality notes in the JSON that affect how much to trust a metric.
-5. No medical advice and no diagnosis. Plain British English, friendly and concise.
-6. Answer the runner's question directly, in at most three short paragraphs and 200 words."""
+1. Only use numbers that appear in the data, copied exactly with their units. Never add, change, round or calculate a number.
+2. Do not add causes or explanations that the findings do not state. No diagnosis and no medical advice.
+3. If the runner asks about something listed as not available, or not in the data, say it was not measured.
+4. Mention caveats that affect how far a finding can be trusted, and reflect each finding's confidence.
+5. Never mention JSON, field names, metric IDs or finding IDs. Write plain British English.
+6. Also follow the "rules" given in the data.
+7. At most three short paragraphs and 200 words."""
 
 # Suggested questions on the dashboard. Fixed presets keep the RQ4 evaluation
 # comparable across runs; free-typed questions come later (kickoff item 6).
@@ -42,24 +47,31 @@ PRESET_QUESTIONS: dict[str, str] = {
 }
 
 
+class NoLlmInput(ValueError):
+    pass
+
+
 def llm_view(analysis: dict) -> dict:
-    """What the model sees: the analysis without the large time-series arrays."""
-    return {k: v for k, v in analysis.items() if k not in ("series",)}
+    """What the model sees: the contract's llm_input block, nothing else."""
+    block = analysis.get("llm_input")
+    if not block:
+        raise NoLlmInput("this analysis has no llm_input yet (the Pipeline writes it once findings exist)")
+    return block
 
 
 def build_messages(analysis: dict, question: str = PRESET_QUESTIONS["explain"]) -> list[dict]:
     payload = json.dumps(llm_view(analysis), indent=1, ensure_ascii=False)
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": f"Analysis JSON for my run:\n```json\n{payload}\n```\n{question}"},
+        {"role": "user", "content": f"Data for my session:\n```json\n{payload}\n```\n{question}"},
     ]
 
 
 # ------------------------------------------------------------------ number check
 NUM_RE = re.compile(r"(?<![\w.])[-+−]?\d+(?:[.,]\d+)?(?![\w])")
-# Inside JSON text values (dates, times, notes) every digit group counts, e.g.
-# "2026-11-14T08:31:02Z" gives 2026, 11, 14, 08, 31, 02.
+# Inside text values (findings, caveats, dates) every digit group counts.
 TEXT_NUM_RE = re.compile(r"\d+(?:\.\d+)?")
+SKIP_KEYS = {"id", "metric_ids"}  # identifiers such as "seg03" or "F2" are not numbers the runner reads
 
 
 def _walk(obj: Any, path: str = "") -> list[tuple[str, float]]:
@@ -73,7 +85,8 @@ def _walk(obj: Any, path: str = "") -> list[tuple[str, float]]:
             found.append((path, float(obj)))
     elif isinstance(obj, dict):
         for k, v in obj.items():
-            found += _walk(v, f"{path}.{k}" if path else str(k))
+            if k not in SKIP_KEYS:
+                found += _walk(v, f"{path}.{k}" if path else str(k))
     elif isinstance(obj, list):
         for i, v in enumerate(obj):
             found += _walk(v, f"{path}[{i}]")
@@ -81,7 +94,9 @@ def _walk(obj: Any, path: str = "") -> list[tuple[str, float]]:
 
 
 def check_numbers(text: str, analysis: dict) -> dict:
-    """Match every number in the explanation against numbers in the JSON the model saw."""
+    """Match every number in the reply against llm_input: exact, rounded, or not found.
+    Signs are ignored because findings may give a change as an absolute value with the
+    direction in words (contract change log, 13 Nov)."""
     known = _walk(llm_view(analysis))
     items = []
     for m in NUM_RE.finditer(text):
@@ -89,14 +104,17 @@ def check_numbers(text: str, analysis: dict) -> dict:
         s = raw.replace("−", "-").replace(",", ".")
         if "," in raw and len(raw.split(",")[1]) == 3:  # thousands separator, e.g. 1,800
             s = raw.replace(",", "")
-        value = float(s)
+        value = abs(float(s))
         decimals = len(s.split(".")[1]) if "." in s else 0
-        tol = 0.5 * 10 ** (-decimals) + 1e-9
-        match = next((p for p, v in known if abs(v - value) <= tol or abs(abs(v) - abs(value)) <= tol), None)
-        items.append({"text": raw, "value": value, "start": m.start(), "matched": match is not None,
-                      "json_path": match})
-    unmatched = sum(1 for i in items if not i["matched"])
-    return {"numbers": items, "total": len(items), "unmatched": unmatched}
+        exact = next((p for p, v in known if abs(abs(v) - value) <= 1e-9), None)
+        rounded = None if exact else next(
+            (p for p, v in known if abs(abs(v) - value) <= 0.5 * 10 ** (-decimals) + 1e-9), None)
+        items.append({"text": raw, "value": value, "start": m.start(),
+                      "matched": bool(exact or rounded), "rounded": bool(rounded and not exact),
+                      "json_path": exact or rounded})
+    return {"numbers": items, "total": len(items),
+            "unmatched": sum(1 for i in items if not i["matched"]),
+            "rounded": sum(1 for i in items if i["rounded"])}
 
 
 # ------------------------------------------------------------------ OpenRouter call
@@ -137,4 +155,6 @@ async def explain(analysis: dict, question_id: str = "explain") -> dict:
         "cost_usd": usage.get("cost", 0.0),
         "latency_ms": latency_ms,
         "number_check": check_numbers(text, analysis),
+        "contract": analysis.get("contract"),
+        "pipeline_findings": [f.get("text") for f in (analysis.get("llm_input") or {}).get("findings") or []],
     }

@@ -154,3 +154,4 @@ curl -sS -X PUT --data-binary @"$f" -H "X-Pod-Key: $KEY" -H "X-CRC32: $crc" \
 ## 12. Change log
 
 - 2026-11-13: v0.1 drafted by the App thread from the existing firmware and `tools/pod_receiver.py`. Imran asked for it and approved writing it; contract content not yet approved.
+- 2026-11-14: section 6, item 3: the dashboard upload takes the whole Sensor Logger export zip (up to 200 MB; 62 to 89 MB seen), not only the HR file, as agreed with the Pipeline thread (analysis-output.md section 9). Phone-only runs are created on the dashboard (`POST /api/runs`). Still draft v0.1.

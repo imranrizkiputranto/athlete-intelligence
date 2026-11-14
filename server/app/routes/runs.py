@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from ..config import settings
 from ..db import get_db, new_id, now, out
+from ..pipeline import KNOWN_CONTRACTS
 from ..services import new_run, process_run
 
 router = APIRouter()
@@ -32,26 +33,57 @@ async def list_runs(limit: int = 100):
     hr_counts = {d["_id"]: d["n"] async for d in await db.hr_files.aggregate(
         [{"$group": {"_id": "$run_id", "n": {"$sum": 1}}}])}
     ids = [r["analysis_id"] for r in runs if r.get("analysis_id")]
-    analyses = {a["_id"]: a async for a in db.analyses.find(
-        {"_id": {"$in": ids}}, {"source": 1, "analysis.run": 1, "analysis.metrics": 1, "analysis.series": 1})}
+    analyses = {a["_id"]: a async for a in db.analyses.find({"_id": {"$in": ids}}, CARD_FIELDS)}
     return [out({**r, "hr_files": hr_counts.get(r["_id"], 0),
-                 "summary": _card_summary(analyses.get(r.get("analysis_id")))}) for r in runs]
+                 "summary": card_summary(analyses.get(r.get("analysis_id")))}) for r in runs]
 
 
-def _card_summary(a: dict | None, points: int = 40) -> dict | None:
-    """What a feed card needs: duration, headline metrics and one downsampled trend line."""
+CARD_FIELDS = {"source": 1, "analysis.contract": 1, "analysis.run": 1, "analysis.metrics": 1, "analysis.findings": 1,
+               "analysis.caveats": 1, "analysis.figures.hr_bpm": 1, "analysis.figures.cadence_spm": 1,
+               "analysis.figures.contact_time_ms_left": 1, "analysis.figures.contact_time_ms_right": 1,
+               "analysis.figures.contact_time_ms": 1}
+HEADLINE = ["cadence_spm.whole.both", "contact_time_ms.whole.both", "contact_time_ms.whole.left",
+            "contact_time_ms.whole.right", "hr_mean_bpm.whole.both", "hr_drift_bpm_per_min.steady.both"]
+SPARK_ORDER = ["contact_time_ms_left", "contact_time_ms", "hr_bpm", "cadence_spm"]
+
+
+def card_summary(a: dict | None, points: int = 48) -> dict | None:
+    """What a feed card needs (analysis-output contract): headline metrics, late-vs-early changes,
+    the top finding and one downsampled figure."""
     if not a:
         return None
-    an = a.get("analysis", {})
+    an = a.get("analysis") or {}
+    if an.get("contract") not in KNOWN_CONTRACTS:  # stored before the contract, or an unknown version
+        return {"source": a.get("source"), "legacy": True}
+    metrics = {m["id"]: m for m in an.get("metrics") or []}
+    figures = an.get("figures") or {}
     spark = None
-    for s in an.get("series") or []:
-        vals = next(iter((s.get("values") or {}).values()), None)
-        if vals:
+    for key in SPARK_ORDER:
+        fig = figures.get(key)
+        vals = fig.get("values") if isinstance(fig, dict) else None
+        if vals and isinstance(vals, list) and len(vals) > 1:
             step = max(1, len(vals) // points)
-            spark = {"id": s.get("id"), "label": s.get("label"), "unit": s.get("unit"), "values": vals[::step]}
+            spark = {"id": key, "unit": fig.get("unit"), "values": [v for v in vals[::step] if v is not None]}
             break
-    return {"source": a.get("source"), "duration_s": (an.get("run") or {}).get("duration_s"),
-            "metrics": (an.get("metrics") or [])[:4], "spark": spark}
+    findings = an.get("findings") or []
+    run = an.get("run") or {}
+    return {
+        "source": a.get("source"), "contract": an.get("contract"),
+        "duration_min": run.get("duration_min"), "session": (run.get("session") or {}).get("type"),
+        "headline": [metrics[i] for i in HEADLINE if i in metrics],
+        "changes": [m for i, m in metrics.items() if ".late_vs_early." in i],
+        "top_finding": findings[0] if findings else None,
+        "findings_count": len(findings),
+        "caveats": an.get("caveats") or [],
+        "spark": spark,
+    }
+
+
+@router.post("/runs")
+async def create_run():
+    """An empty run, e.g. a phone-only session: add the Sensor Logger export on its Data tab."""
+    run_id = await new_run()
+    return {"ok": True, "run_id": run_id}
 
 
 @router.get("/runs/{run_id}")
@@ -78,13 +110,45 @@ class RpeIn(BaseModel):
 
 
 @router.put("/runs/{run_id}/rpe")
-async def set_rpe(run_id: str, body: RpeIn):
-    await _run_or_404(run_id)
+async def set_rpe(run_id: str, body: RpeIn, background: BackgroundTasks):
+    run = await _run_or_404(run_id)
     rpe = body.model_dump()
     rpe["session_load"] = round(body.rpe * body.duration_min, 1) if body.duration_min else None
     rpe["entered_at"] = now()
     await get_db().runs.update_one({"_id": run_id}, {"$set": {"rpe": rpe}})
+    if run.get("analysis_id"):  # the Pipeline puts RPE and session load in the analysis
+        background.add_task(process_run, run_id)
     return rpe
+
+
+class SpeedStep(BaseModel):
+    from_min: float = Field(ge=0, le=600)
+    to_min: float = Field(gt=0, le=600)
+    speed_kmh: float = Field(gt=0, le=30)
+    incline_pct: float | None = Field(default=None, ge=-10, le=40)
+    label: str | None = Field(default=None, max_length=120)
+
+
+class RunNotesIn(BaseModel):
+    """Run notes for the Pipeline (analysis-output contract section 9). RPE is entered separately."""
+    session_type: str | None = Field(default=None, max_length=120)
+    surface: Literal["treadmill", "outdoor"] | None = None
+    phone_position: str | None = Field(default=None, max_length=120)
+    speed_schedule: list[SpeedStep] | None = Field(default=None, max_length=40)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+@router.put("/runs/{run_id}/notes")
+async def set_notes(run_id: str, body: RunNotesIn, background: BackgroundTasks):
+    run = await _run_or_404(run_id)
+    notes = body.model_dump()
+    for step in notes.get("speed_schedule") or []:
+        if step["to_min"] <= step["from_min"]:
+            raise HTTPException(422, "each speed step needs to_min after from_min")
+    await get_db().runs.update_one({"_id": run_id}, {"$set": {"run_notes": notes, "run_notes_at": now()}})
+    if run.get("analysis_id") or run.get("status") in ("received", "failed"):
+        background.add_task(process_run, run_id)
+    return notes
 
 
 @router.post("/runs/{run_id}/hr")
@@ -108,7 +172,7 @@ async def upload_hr(run_id: str, file: UploadFile, background: BackgroundTasks):
             if got > settings.max_hr_bytes:
                 f.close()
                 final.unlink(missing_ok=True)
-                raise HTTPException(413, "file too large (max 50 MB)")
+                raise HTTPException(413, f"file too large (max {settings.max_hr_bytes // (1024 * 1024)} MB)")
             crc = zlib.crc32(chunk, crc)
             f.write(chunk)
     secs = time.perf_counter() - t0
@@ -186,13 +250,9 @@ async def eval_summary():
     unmatched = sum((e.get("number_check") or {}).get("unmatched", 0) for e in good_exps)
     ratings = [e["rating"]["usefulness"] for e in good_exps if e.get("rating")]
     latest = await db.runs.find_one(sort=[("created_at", -1)])
-    latest_metrics = None
+    latest_summary = None
     if latest and latest.get("analysis_id"):
-        a = await db.analyses.find_one({"_id": latest["analysis_id"]}, {"analysis.metrics": 1, "analysis.run": 1,
-                                                                        "source": 1})
-        if a:
-            latest_metrics = {"source": a.get("source"), "run": a["analysis"].get("run"),
-                              "metrics": (a["analysis"].get("metrics") or [])[:4]}
+        latest_summary = card_summary(await db.analyses.find_one({"_id": latest["analysis_id"]}, CARD_FIELDS))
     return {
         "runs": {"total": len(runs), "processed": sum(r.get("status") == "processed" for r in runs),
                  "failed": sum(r.get("status") == "failed" for r in runs),
@@ -210,7 +270,7 @@ async def eval_summary():
                          "rated": len(ratings)},
         "latest_run": ({"id": latest["_id"], "started_at": latest.get("started_at"),
                         "created_at": latest.get("created_at"), "status": latest.get("status"),
-                        "pods": latest.get("pods", []), **(latest_metrics or {})} if latest else None),
+                        "pods": latest.get("pods", []), "summary": latest_summary} if latest else None),
     }
 
 

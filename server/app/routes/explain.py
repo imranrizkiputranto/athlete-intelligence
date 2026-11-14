@@ -35,6 +35,8 @@ async def create_explanation(run_id: str, body: ExplainIn | None = None):
         result = await llm.explain(analysis["analysis"], question_id)
     except llm.LlmNotConfigured as e:
         raise HTTPException(503, str(e))
+    except llm.NoLlmInput as e:
+        raise HTTPException(409, str(e))
     except Exception as e:
         await db.explanations.insert_one({"_id": new_id("exp"), "run_id": run_id, "analysis_id": run["analysis_id"],
                                           "created_at": now(), "question_id": question_id, "error": str(e)[:1000]})

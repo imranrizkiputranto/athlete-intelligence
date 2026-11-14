@@ -249,6 +249,7 @@ Down-sampled to at most 2,000 points per series: `hr_bpm` (per 5 s), `cadence_sp
 
 ## Change log
 
+- 2026-11-14 (App thread): section 9 answered on the App side: run notes (`session_type`, `surface`, `phone_position`, `speed_schedule`, `notes`) are entered on the run page and passed with the RPE as `run_notes=`; `max_hr_bytes` raised to 200 MB; `analyse_run` is called with `run_id` = the App's run ID; only `llm_input` is sent to the LLM; the App rejects contract versions other than v0.1. Checked: both phone runs give identical metrics and findings through the server. Open question 9 can be closed once Imran approves.
 - 2026-11-13: v0.1 drafted (Pipeline thread). Not approved.
 - 2026-11-13: `analyse_run` accepts zipped Sensor Logger exports and lone HR CSVs (section 9, question 2); pipeline 0.2.1.
 - 2026-11-13: marker entries in `sync.markers` now report landing times (`jumps_t_s`), `peaks_ms2`, `flight_s`, `flight_min_ms2`, `quiet_std_ms2` and a `score` (how far the quiet spell sits below its limit); detection is flight→landing based.

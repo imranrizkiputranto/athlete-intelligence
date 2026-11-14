@@ -18,10 +18,12 @@ class Settings(BaseSettings):
     # "pod1:key1,pod2:key2" (upload.md section 3)
     pod_keys: str = ""
     max_upload_bytes: int = 200 * 1024 * 1024
-    max_hr_bytes: int = 50 * 1024 * 1024
+    max_hr_bytes: int = 200 * 1024 * 1024  # a Sensor Logger export zip is 62 MB or more
     group_window_s: int = 600  # files starting within ±10 min join one run
 
-    pipeline_mode: str = "fixture"  # fixture | runpod
+    pipeline_mode: str = "runpod"  # runpod | fixture (tests)
+    # Foot per pod when the file header has none (format v2): pod-data-file.md, pod1 = right, pod2 = left
+    pod_feet: str = "pod1:R,pod2:L"
 
     openrouter_api_key: str = ""
     # openrouter/free routes each request to a randomly chosen free model; the
@@ -35,6 +37,10 @@ class Settings(BaseSettings):
     def pod_key_map(self) -> dict[str, str]:
         pairs = (p.split(":", 1) for p in self.pod_keys.split(",") if ":" in p)
         return {pod.strip(): key.strip() for pod, key in pairs if pod.strip() and key.strip()}
+
+    def pod_foot_map(self) -> dict[str, str]:
+        pairs = (p.split(":", 1) for p in self.pod_feet.split(",") if ":" in p)
+        return {pod.strip(): foot.strip().upper() for pod, foot in pairs}
 
     def cors_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

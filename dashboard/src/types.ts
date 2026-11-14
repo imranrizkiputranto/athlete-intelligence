@@ -1,5 +1,5 @@
 // Shapes returned by the server (server/app/routes). Dates arrive as ISO strings.
-// The analysis types follow the App fixture until docs/contracts/analysis-output.md exists.
+// Analysis types follow docs/contracts/analysis-output.md (v0.1).
 
 export type RunStatus = "received" | "processing" | "processed" | "failed" | "empty";
 
@@ -24,12 +24,41 @@ export interface Run {
   upload_to_processed_s?: number;
   processing_s?: number;
   hr_files?: number;
-  summary?: {
-    source?: string;
-    duration_s?: number | null;
-    metrics: Metric[];
-    spark: { id: string; label: string; unit: string; values: number[] } | null;
-  } | null;
+  run_notes?: RunNotes | null;
+  analysis_contract?: string;
+  summary?: CardSummary | null;
+}
+
+/** Run notes passed to the Pipeline (contract section 9). */
+export interface SpeedStep {
+  from_min: number;
+  to_min: number;
+  speed_kmh: number;
+  incline_pct?: number | null;
+  label?: string | null;
+}
+
+export interface RunNotes {
+  session_type: string | null;
+  surface: "treadmill" | "outdoor" | null;
+  phone_position: string | null;
+  speed_schedule: SpeedStep[] | null;
+  notes: string | null;
+}
+
+/** What GET /api/runs adds per run for the feed cards (server routes/runs.py card_summary). */
+export interface CardSummary {
+  source?: string;
+  legacy?: boolean;
+  contract?: string;
+  duration_min?: number | null;
+  session?: string | null;
+  headline?: Metric[];
+  changes?: Metric[];
+  top_finding?: Finding | null;
+  findings_count?: number;
+  caveats?: string[];
+  spark?: { id: string; unit: string; values: number[] } | null;
 }
 
 export interface PodFile {
@@ -51,31 +80,90 @@ export interface HrFile {
   uploaded_at: string;
 }
 
+export type MetricStatus = "ok" | "caveat" | "not_valid" | "not_computed";
+
+/** Contract section 3: every number the dashboard or the LLM may use. */
 export interface Metric {
   id: string;
   label: string;
-  unit: string;
   value: number | null;
-  early: number | null;
-  late: number | null;
-  change_pct: number | null;
+  unit: string;
+  n: number | null;
+  ci95: [number, number] | null;
+  status: MetricStatus;
+  caveats: string[];
+  method?: string;
+  window?: [number, number];
 }
 
-export interface Series {
+export interface Finding {
   id: string;
-  label: string;
-  unit: string;
+  text: string;
+  metric_ids: string[];
+  kind: string;
+  confidence: "high" | "moderate" | "low";
+}
+
+export interface Figure {
   t_s: number[];
-  values: Record<string, number[]>;
+  values: (number | null)[];
+  unit: string;
+}
+
+export interface Segment {
+  id: string;
+  kind: "marker" | "warmup" | "steady" | "recovery" | "stop" | "cooldown" | "window" | string;
+  label: string;
+  t_start_s: number;
+  t_end_s: number;
+  duration_min?: number;
+  pace_ref?: { type: string; value: number; unit: string; source?: string } | null;
+}
+
+export interface WindowInfo {
+  label: string;
+  segment?: string;
+  segment_label?: string;
+  t_start_s: number;
+  t_end_s: number;
+  description?: string;
+}
+
+export interface StreamQuality {
+  samples?: number;
+  duration_s?: number;
+  measured_hz?: number;
+  samples_kept_pct?: number | null;
+  complete?: boolean | null;
+  [key: string]: unknown;
 }
 
 export interface Analysis {
   contract?: string;
-  run?: { start_utc?: string; duration_s?: number; pods?: string[] };
+  run_id?: string;
+  run?: {
+    date_local?: string;
+    start_utc?: string | null;
+    duration_min?: number | null;
+    duration_basis?: string;
+    session?: { type?: string | null; surface?: string | null; speed_schedule?: SpeedStep[] | null };
+    rpe?: number | null;
+    session_load_au?: number | null;
+    notes?: string | null;
+  };
+  sources?: { stream: string; device?: string; role?: string; position?: string; nominal_hz?: number }[];
+  quality?: { streams?: Record<string, StreamQuality>; exclusions?: { step: string; seconds?: number }[]; caveats?: string[] };
+  segments?: Segment[];
+  segmentation?: {
+    status?: string;
+    windows?: { matched_by?: string; matched_value?: number; matched_unit?: string; early?: WindowInfo; late?: WindowInfo };
+  };
   metrics?: Metric[];
-  segments?: { early?: { start_s: number; end_s: number }; late?: { start_s: number; end_s: number } };
-  quality?: { notes?: string[]; [key: string]: unknown };
-  series?: Series[];
+  findings?: Finding[];
+  llm_input?: Record<string, unknown> | null;
+  figures?: Record<string, unknown>;
+  caveats?: string[];
+  stages?: Record<string, string>;
   [key: string]: unknown;
 }
 
@@ -91,6 +179,7 @@ export interface NumberCheckItem {
   value: number;
   start: number;
   matched: boolean;
+  rounded?: boolean;
   json_path: string | null;
 }
 
@@ -106,7 +195,8 @@ export interface Explanation {
   latency_ms?: number;
   cost_usd?: number;
   usage?: { prompt_tokens?: number; completion_tokens?: number };
-  number_check?: { numbers: NumberCheckItem[]; total: number; unmatched: number };
+  number_check?: { numbers: NumberCheckItem[]; total: number; unmatched: number; rounded?: number };
+  pipeline_findings?: string[];
   rating?: { usefulness: number; accurate: boolean | null; comment: string | null } | null;
 }
 
@@ -135,7 +225,7 @@ export interface EvalSummary {
   };
   latest_run: {
     id: string; started_at: string | null; created_at: string; status: RunStatus; pods: string[];
-    source?: string; run?: Analysis["run"]; metrics?: Metric[];
+    summary: CardSummary | null;
   } | null;
 }
 

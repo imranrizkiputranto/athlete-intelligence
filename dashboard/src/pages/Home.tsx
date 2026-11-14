@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { Icon, SectionHeader, Sparkline, Stat, StatusBadge, useReveal } from "../components/ui";
-import { fmtDay, fmtDuration, fmtPct, shortLabel } from "../format";
-import type { EvalSummary, Metric, Run } from "../types";
+import { metricText, quantityLabel, shortMetricLabel, signed } from "../contract";
+import { fmtClock, fmtDay, fmtDuration, fmtPct } from "../format";
+import type { CardSummary, EvalSummary, Metric, Run } from "../types";
 
 // Facts on this page come from the project log, docs/decisions.md and the bench tests
 // in docs/worklog.md. Every number shown in a stat is live from the server.
@@ -36,13 +37,17 @@ const LAYERS = [
   ["On the pod", "I²C to the IMU, SPI to flash", "Soldered flash, so nothing shakes loose"],
 ];
 
-const byId = (ms: Metric[] | undefined, id: string) => ms?.find((m) => m.id === id);
-const signed = (v: number | null | undefined, unit = "%") => (v == null ? "–" : `${v > 0 ? "+" : ""}${v}${unit}`);
+const pickChange = (ch: Metric[] | undefined) =>
+  ch?.find((m) => m.id.startsWith("contact_time_ms.") && m.value != null)
+  ?? ch?.find((m) => m.id.startsWith("hr_mean_bpm.") && m.value != null)
+  ?? ch?.find((m) => m.value != null);
+const head = (s: CardSummary | null | undefined, id: string) => s?.headline?.find((m) => m.id === id);
+const change = (s: CardSummary | null | undefined, prefix: string) => s?.changes?.find((m) => m.id.startsWith(prefix) && m.value != null);
 
 function Phone({ run }: { run: Run | null | undefined }) {
   const s = run?.summary;
-  const ct = byId(s?.metrics, "contact_time");
-  const others = (s?.metrics ?? []).filter((m) => m.id !== "contact_time").slice(0, 2);
+  const main = pickChange(s?.changes);
+  const tiles = [head(s, "cadence_spm.whole.both"), head(s, "hr_mean_bpm.whole.both")].filter(Boolean) as Metric[];
   return (
     <div className="phone" aria-label="Latest session">
       <div className="screen">
@@ -56,29 +61,29 @@ function Phone({ run }: { run: Run | null | undefined }) {
           <>
             <div>
               <p className="display" style={{ fontSize: 34 }}>{fmtDay(run.started_at ?? run.created_at)}</p>
-              <p className="label">{fmtDuration(s?.duration_s)} · {run.pods.join(" + ") || "no pods"}</p>
+              <p className="label">{s?.session ?? "Session"} · {fmtClock(s?.duration_min != null ? s.duration_min * 60 : null)}</p>
             </div>
-            {ct && (
+            {main && (
               <div className="tile tile--accent">
-                <span className="label">{shortLabel(ct.label)}</span>
-                <span className="big">{ct.value}<span className="unit">{ct.unit}</span></span>
-                <span className="mono">{signed(ct.change_pct)} late vs early</span>
+                <span className="label">{shortMetricLabel(main)} · late vs early</span>
+                <span className="big">{signed(main)}<span className="unit">{main.unit}</span></span>
               </div>
             )}
             <div className="screen-grid">
-              {others.map((m) => (
+              {tiles.map((m) => (
                 <div className="tile" key={m.id}>
-                  <span className="label">{shortLabel(m.label)}</span>
-                  <span className="big">{m.value}<span className="unit">{m.unit}</span></span>
+                  <span className="label">{shortMetricLabel(m)}</span>
+                  <span className="big">{metricText(m)}<span className="unit">{m.unit}</span></span>
                 </div>
               ))}
             </div>
             {s?.spark && (
               <div className="tile">
-                <span className="label">{s.spark.label} · {s.spark.unit}</span>
-                <Sparkline values={s.spark.values} label={`${s.spark.label} over the run`} />
+                <span className="label">{quantityLabel(s.spark.id)} · {s.spark.unit}</span>
+                <Sparkline values={s.spark.values} label={`${quantityLabel(s.spark.id)} over the run`} />
               </div>
             )}
+            {s?.legacy && <p className="small muted">Old analysis format: re-analyse this run.</p>}
             <Link to={`/runs/${run.id}`} className="btn btn--sm" style={{ marginTop: "auto" }}>Open session <Icon.arrowRight /></Link>
           </>
         )}
@@ -87,7 +92,9 @@ function Phone({ run }: { run: Run | null | undefined }) {
   );
 }
 
-/** Githolt-style check: ticks through the analysis steps when scrolled into view, then shows the result. */
+const CONF: Record<string, string> = { high: "badge--live", moderate: "badge--progress", low: "badge--soon" };
+
+/** Githolt-style check: ticks through the analysis steps when scrolled into view, then shows the top finding. */
 function Verdict({ run }: { run: Run | null | undefined }) {
   const ref = useRef<HTMLDivElement>(null);
   const [done, setDone] = useState(0);
@@ -109,8 +116,9 @@ function Verdict({ run }: { run: Run | null | undefined }) {
     return () => { io.disconnect(); timers.forEach(clearTimeout); };
   }, [play]);
 
-  const ms = run?.summary?.metrics;
-  const ct = byId(ms, "contact_time");
+  const s = run?.summary;
+  const main = pickChange(s?.changes);
+  const f = s?.top_finding;
   const shown = done > CHECKS.length;
 
   return (
@@ -128,18 +136,24 @@ function Verdict({ run }: { run: Run | null | undefined }) {
       </div>
       <div className={`verdict-out fade${shown ? " in" : ""}`} aria-live="polite">
         <div className="row between">
-          <span className="label">Result · late vs early</span>
-          {run?.summary?.source === "fixture" && <span className="badge badge--soon">Example data</span>}
+          <span className="label">Top finding · late vs early</span>
+          {s?.source === "fixture" && <span className="badge badge--soon">Example data</span>}
         </div>
-        {ct ? (
-          <h3 className="display">Contact time {signed(ct.change_pct)}<span className="dim">{ct.early} → {ct.late} {ct.unit}</span></h3>
+        {main ? (
+          <h3 className="display">{quantityLabel(main.id)} {signed(main)} {main.unit}<span className="dim">late vs early</span></h3>
         ) : (
-          <h3 className="display">No analysis yet<span className="dim">Waiting for a run</span></h3>
+          <h3 className="display">No comparison yet<span className="dim">Waiting for a steady run</span></h3>
+        )}
+        {f && (
+          <div className="stack-sm" style={{ gap: 8 }}>
+            <p className="lead" style={{ fontSize: 17 }}>{f.text}</p>
+            <span className={`badge ${CONF[f.confidence] ?? ""}`} style={{ justifySelf: "start" }}>{f.confidence} confidence</span>
+          </div>
         )}
         <div className="verdict-stats">
-          <Stat label="Cadence" value={signed(byId(ms, "cadence")?.change_pct)} sub="late vs early" />
-          <Stat label="Asymmetry" value={byId(ms, "contact_asymmetry")?.late ?? "–"} unit="%" sub="late in the run" />
-          <Stat label="Heart rate" value={signed(byId(ms, "heart_rate")?.change_pct)} sub="late vs early" />
+          <Stat label="Cadence" value={signed(change(s, "cadence_spm.late_vs_early"))} unit={change(s, "cadence_spm.late_vs_early")?.unit} sub="late vs early" />
+          <Stat label="Heart rate" value={signed(change(s, "hr_mean_bpm.late_vs_early"))} unit={change(s, "hr_mean_bpm.late_vs_early")?.unit} sub="late vs early" />
+          <Stat label="HR drift" value={metricText(head(s, "hr_drift_bpm_per_min.steady.both"))} unit={head(s, "hr_drift_bpm_per_min.steady.both")?.unit} sub="steady running" />
         </div>
         {run && <Link to={`/runs/${run.id}`} className="btn btn--primary" style={{ justifySelf: "start" }}>Read the full session <Icon.arrowRight /></Link>}
       </div>
@@ -160,11 +174,11 @@ export default function Home() {
 
   const ex = s?.explanations;
   const verifiedRate = ex && ex.numbers_checked ? 1 - ex.numbers_unmatched / ex.numbers_checked : null;
-  const ct = byId(latest?.summary?.metrics, "contact_time");
+  const ct = latest?.summary?.changes?.find((m) => m.id.startsWith("contact_time_ms.") && m.value != null);
 
   const RQS = [
     { id: "RQ1", q: "Can a low-cost foot pod measure cadence and contact time accurately enough?", value: "–", note: "validation pending" },
-    { id: "RQ2", q: "Do contact time and asymmetry rise late in a run, with heart-rate drift?", value: signed(ct?.change_pct), note: "contact time, latest run" },
+    { id: "RQ2", q: "Do contact time and asymmetry rise late in a run, with heart-rate drift?", value: ct ? `${signed(ct)}${ct.unit}` : "–", note: ct ? "contact time, latest run" : "needs foot-pod runs" },
     { id: "RQ3", q: "Do the fatigue markers agree with how hard the run felt?", value: s ? String(s.runs.total) : "–", note: "runs recorded" },
     { id: "RQ4", q: "Can an LLM explain the metrics accurately and usefully?", value: fmtPct(verifiedRate), note: "numbers verified" },
     { id: "RQ5", q: "Does the system collect, transfer and store data reliably?", value: fmtPct(s?.uploads.success_rate), note: "uploads accepted" },

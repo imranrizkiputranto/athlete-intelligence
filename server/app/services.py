@@ -70,11 +70,20 @@ async def process_run(run_id: str) -> None:
         "analysis": analysis,
     })
     last_upload = run.get("last_upload_at") or t0
-    await db.runs.update_one({"_id": run_id}, {"$set": {
+    update = {
         "status": "processed",
         "analysis_id": analysis_id,
         "analysis_source": source,
+        "analysis_contract": analysis.get("contract"),
         "processed_at": t1,
         "processing_s": (t1 - t0).total_seconds(),
         "upload_to_processed_s": (t1 - last_upload).total_seconds(),
-    }})
+    }
+    # A phone-only run has no pod clock: take the start time the Pipeline found.
+    start_utc = (analysis.get("run") or {}).get("start_utc")
+    if not run.get("started_at") and start_utc:
+        try:
+            update["started_at"] = datetime.fromisoformat(start_utc.replace("Z", "+00:00"))
+        except ValueError:
+            pass
+    await db.runs.update_one({"_id": run_id}, {"$set": update})

@@ -76,6 +76,7 @@ def test_upload_group_process_duplicate(client):
     assert detail["run"]["status"] == "processed"
     assert sorted(detail["run"]["pods"]) == ["pod1", "pod2"]
     assert detail["analysis"]["source"] == "fixture"
+    assert detail["analysis"]["analysis"]["contract"] == "analysis-output v0.1"
     assert detail["run"]["upload_to_processed_s"] >= 0
 
 
@@ -110,24 +111,68 @@ def test_explanation_without_key_is_503(client):
     assert client.post(f"/api/runs/{run_id}/explanations").status_code == 503
 
 
-def test_check_numbers():
-    analysis = {"metrics": [{"value": 252.0, "early": 247.0, "change_pct": 4.0}, {"value": 172.3}],
-                "series": [{"t_s": [999]}]}
-    c = check_numbers("Contact time rose from 247 ms to 252 ms (4.0%), cadence 172 steps/min, 999 and 5.5", analysis)
-    by = {i["text"]: i["matched"] for i in c["numbers"]}
-    assert by["247"] and by["252"] and by["4.0"] and by["172"]
-    assert not by["999"]  # series are not sent to the model
-    assert not by["5.5"]
-    assert c["unmatched"] == 2
+def test_check_numbers_uses_llm_input_only():
+    analysis = {"llm_input": {"findings": [{"id": "F2", "text": "Heart rate was 7.2 bpm higher: 155 vs 148 bpm.",
+                                            "metric_ids": ["hr_mean_bpm.seg03.both"]}],
+                              "metrics": [{"id": "cadence_spm.whole.both", "value": 171.7, "ci95": [170.9, 172.4]}]},
+                "figures": {"hr_bpm": {"values": [999]}}}
+    c = check_numbers("HR rose 7.2 bpm (148 to 155); cadence 171.7, rounded 172, invented 999 and 3.", analysis)
+    by = {i["text"]: i for i in c["numbers"]}
+    assert by["7.2"]["matched"] and by["148"]["matched"] and by["171.7"]["matched"]
+    assert by["172"]["matched"] and by["172"]["rounded"]          # rounding breaks the rule, but is not invented
+    assert not by["999"]["matched"]                                # figures are never sent
+    assert not by["3"]["matched"]                                  # "seg03" is an identifier, not a number
+    assert c["unmatched"] == 2 and c["rounded"] == 1
 
 
 def test_check_numbers_reads_text_fields():
-    analysis = {"run": {"start_utc": "2026-11-14T08:31:02Z"}, "metrics": [{"value": 252.0}]}
-    c = check_numbers("Your run on 14/11/2026 at 08:31 averaged 252 ms; 77 is invented.", analysis)
+    analysis = {"llm_input": {"run": {"date_local": "2026-11-14"}, "metrics": [{"value": 252.0}]}}
+    c = check_numbers("Your run on 14/11/2026 averaged 252 ms; 77 is invented.", analysis)
     by = {i["text"]: i for i in c["numbers"]}
-    assert by["2026"]["matched"] and by["08"]["matched"] and by["31"]["matched"]
-    assert by["2026"]["json_path"] == "run.start_utc (text)"
+    assert by["2026"]["matched"] and by["14"]["matched"]
+    assert by["2026"]["json_path"] == "run.date_local (text)"
     assert not by["77"]["matched"]
+
+
+def test_llm_needs_llm_input():
+    from app.llm import NoLlmInput, build_messages
+    with pytest.raises(NoLlmInput):
+        build_messages({"contract": "analysis-output v0.1", "llm_input": None})
+    msgs = build_messages({"llm_input": {"findings": []}, "figures": {"hr_bpm": [1, 2]}})
+    assert "figures" not in msgs[1]["content"] and "hr_bpm" not in msgs[1]["content"]
+
+
+def test_unknown_contract_rejected():
+    from app.pipeline import UnknownContract, check_contract
+    check_contract({"contract": "analysis-output v0.1"})
+    with pytest.raises(UnknownContract):
+        check_contract({"contract": "analysis-output v9"})
+
+
+def test_run_notes_reach_the_pipeline(client):
+    run_id = client.post("/api/runs").json()["run_id"]
+    notes = {"session_type": "threshold 2x15", "surface": "treadmill", "phone_position": "right thigh pocket",
+             "speed_schedule": [{"from_min": 0, "to_min": 7.5, "speed_kmh": 7.2}], "notes": "felt strong"}
+    assert client.put(f"/api/runs/{run_id}/notes", json=notes).status_code == 200
+    bad = {**notes, "speed_schedule": [{"from_min": 5, "to_min": 2, "speed_kmh": 7}]}
+    assert client.put(f"/api/runs/{run_id}/notes", json=bad).status_code == 422
+    client.put(f"/api/runs/{run_id}/rpe", json={"rpe": 6, "duration_min": 30})
+    from app.pipeline import run_notes
+    run = client.get(f"/api/runs/{run_id}").json()["run"]
+    sent = run_notes(run)
+    assert sent["rpe"] == 6 and sent["session_type"] == "threshold 2x15" and sent["speed_schedule"][0]["speed_kmh"] == 7.2
+
+
+def test_pod_feet_from_config():
+    from app.pipeline import pod_foot
+    assert pod_foot({"pod_id": "pod1", "header": {"version": 2}}) == "R"
+    assert pod_foot({"pod_id": "pod2", "header": {"version": 3, "foot": "L"}}) == "L"
+    assert pod_foot({"pod_id": "pod9", "header": {}}) is None
+
+
+def test_hr_limit_is_200_mb():
+    from app.config import settings
+    assert settings.max_hr_bytes == 200 * 1024 * 1024
 
 
 def test_eval_summary_and_questions(client):
@@ -141,7 +186,9 @@ def test_eval_summary_and_questions(client):
 
 
 def test_runs_list_has_card_summary(client):
-    processed = [r for r in client.get("/api/runs").json() if r["status"] == "processed"]
+    processed = [r for r in client.get("/api/runs").json() if r["status"] == "processed" and r["summary"]]
     s = processed[0]["summary"]
-    assert s["source"] == "fixture" and s["duration_s"] == 1800.0
-    assert len(s["metrics"]) == 4 and 0 < len(s["spark"]["values"]) <= 61
+    assert s["source"] == "fixture" and s["duration_min"] == 30.0 and s["contract"] == "analysis-output v0.1"
+    assert [m["id"] for m in s["headline"]][0] == "cadence_spm.whole.both"
+    assert s["top_finding"]["id"] == "F1" and len(s["changes"]) == 4
+    assert s["spark"]["id"] == "contact_time_ms_left" and 0 < len(s["spark"]["values"]) <= 200

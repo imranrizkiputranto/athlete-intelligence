@@ -1,9 +1,10 @@
 // Training: Strava-style feed. Left: athlete totals. Centre: one card per run. Right: sync health.
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { Icon, SectionHeader, Sparkline, StatusBadge } from "../components/ui";
-import { fmtClock, fmtDate, fmtDuration, fmtPct, fmtSpeed, shortLabel } from "../format";
+import { caveatText, contactTimeTile, metricText, quantityLabel } from "../contract";
+import { fmtClock, fmtDate, fmtDuration, fmtPct, fmtSpeed } from "../format";
 import type { EvalSummary, Metric, Run } from "../types";
 
 const timeOfDay = (iso: string | null) => {
@@ -12,49 +13,52 @@ const timeOfDay = (iso: string | null) => {
   return h < 5 ? "Night run" : h < 12 ? "Morning run" : h < 17 ? "Afternoon run" : h < 21 ? "Evening run" : "Night run";
 };
 
-function CardStat({ m }: { m?: Metric }) {
-  if (!m) return <div className="stat"><span className="label">–</span><span className="big">–</span></div>;
+function CardStat({ m, label }: { m?: Metric; label: string }) {
   return (
-    <div className="stat">
-      <span className="label">{shortLabel(m.label)}</span>
-      <span className="big">{m.value ?? "–"}<span className="unit">{m.unit}</span></span>
+    <div className="stat" title={m?.status === "not_valid" ? m.caveats.map(caveatText).join(" ") : m?.label}>
+      <span className="label">{label}</span>
+      <span className="big">{metricText(m)}{m?.value != null && <span className="unit">{m.unit}</span>}</span>
     </div>
   );
 }
 
 function RunCard({ run }: { run: Run }) {
   const s = run.summary;
-  const ms = s?.metrics ?? [];
+  const h = (id: string) => s?.headline?.find((m) => m.id === id);
+  const sources = [run.pods.length ? run.pods.join(" + ") : null, run.hr_files ? "phone + HR" : null].filter(Boolean).join(" · ");
   return (
     <Link to={`/runs/${run.id}`} className="card card-link run-card">
       <div className="run-card-head">
         <span className="avatar" aria-hidden="true">IR</span>
         <div style={{ minWidth: 0 }}>
           <strong>Imran Rizki Putranto</strong>
-          <p className="label">{fmtDate(run.started_at ?? run.created_at)} · {run.pods.join(" + ") || "no pods"}{run.hr_files ? " · HR" : ""}</p>
+          <p className="label">{fmtDate(run.started_at ?? run.created_at)} · {sources || "no data yet"}</p>
         </div>
         <span style={{ marginLeft: "auto" }}><StatusBadge status={run.status} /></span>
       </div>
       <div className="row between">
-        <h3>{timeOfDay(run.started_at)}</h3>
+        <h3>{s?.session ?? timeOfDay(run.started_at)}</h3>
         <div className="row" style={{ gap: 8 }}>
           {s?.source === "fixture" && <span className="badge badge--soon">Example data</span>}
           {run.rpe && <span className="chip">RPE {run.rpe.rpe}</span>}
         </div>
       </div>
       <div className="statline" style={{ ["--cols" as string]: 4 }}>
-        <div className="stat"><span className="label">Time</span><span className="big">{fmtClock(s?.duration_s)}</span></div>
-        <CardStat m={ms.find((m) => m.id === "cadence")} />
-        <CardStat m={ms.find((m) => m.id === "contact_time")} />
-        <CardStat m={ms.find((m) => m.id === "heart_rate")} />
+        <div className="stat"><span className="label">Time</span><span className="big">{fmtClock(s?.duration_min != null ? s.duration_min * 60 : null)}</span></div>
+        <CardStat m={h("cadence_spm.whole.both")} label="Cadence" />
+        {(() => { const c = contactTimeTile(h); return (
+          <div className="stat"><span className="label">Contact time</span><span className="big">{c.text}{c.unit && c.text !== "–" && c.text !== "n/a" && <span className="unit">{c.unit}</span>}</span></div>
+        ); })()}
+        <CardStat m={h("hr_mean_bpm.whole.both")} label="Heart rate" />
       </div>
+      {s?.top_finding && <p className="small muted">{s.top_finding.text}{s.findings_count && s.findings_count > 1 ? ` (+${s.findings_count - 1} more)` : ""}</p>}
       {s?.spark ? (
         <div className="stack-sm" style={{ gap: 6 }}>
-          <span className="label">{s.spark.label} over the run</span>
-          <Sparkline values={s.spark.values} label={`${s.spark.label} over the run`} />
+          <span className="label">{quantityLabel(s.spark.id)} over the run</span>
+          <Sparkline values={s.spark.values} label={`${quantityLabel(s.spark.id)} over the run`} />
         </div>
       ) : (
-        <p className="label">{run.status === "processed" ? "No time series in this analysis" : "Waiting for the pipeline"}</p>
+        <p className="label">{s?.legacy ? "Old analysis format: re-analyse" : run.status === "processed" ? "No figures in this analysis" : run.status === "empty" ? "Add data on the Data tab" : "Waiting for the pipeline"}</p>
       )}
     </Link>
   );
@@ -73,12 +77,30 @@ export default function RunsList() {
   const rated = runs?.filter((r) => r.rpe) ?? [];
   const load = rated.reduce((sum, r) => sum + (r.rpe?.session_load ?? 0), 0);
   const avgRpe = rated.length ? (rated.reduce((s, r) => s + (r.rpe?.rpe ?? 0), 0) / rated.length).toFixed(1) : "–";
-  const minutes = Math.round((runs ?? []).reduce((m, r) => m + (r.summary?.duration_s ?? 0), 0) / 60);
+  const minutes = Math.round((runs ?? []).reduce((m, r) => m + (r.summary?.duration_min ?? 0), 0));
   const u = summary?.uploads;
+  const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
+
+  async function newSession() {
+    setCreating(true);
+    try {
+      const { run_id } = await api.createRun();
+      navigate(`/runs/${run_id}?tab=data`);
+    } catch (e) {
+      setError((e as Error).message);
+      setCreating(false);
+    }
+  }
 
   return (
     <section className="wrap page">
-      <SectionHeader label="Training" title="Every session." dim="Straight off the pods." />
+      <div className="row between" style={{ alignItems: "end" }}>
+        <SectionHeader label="Training" title="Every session." dim="Straight off the pods." />
+        <button type="button" className="btn btn--primary" style={{ marginBottom: 48 }} onClick={newSession} disabled={creating}>
+          {creating ? "Creating…" : "New session"}
+        </button>
+      </div>
 
       {error && <div className="banner" style={{ marginBottom: 24 }}><span className="badge badge--bad">Error</span> Could not load runs: {error}. Is the server running on :8080?</div>}
 

@@ -38,8 +38,10 @@ Raw 500 Hz samples never go into MongoDB. No time series collection for now: the
 | :--- | :--- | :--- |
 | PUT | `/upload/{pod_id}/{file_name}` | Pod upload (contract `upload.md`) |
 | GET | `/api/runs`, `/api/runs/{id}` | List runs; one run with files, analysis, explanations |
-| PUT | `/api/runs/{id}/rpe` | Session RPE 0 to 10, minutes, note; session load = RPE × minutes (RQ3) |
-| POST | `/api/runs/{id}/hr` | Heart-rate export (Sensor Logger CSV or zip) |
+| POST | `/api/runs` | New empty run (e.g. a phone-only session; add its export on the Data tab) |
+| PUT | `/api/runs/{id}/rpe` | Session RPE 0 to 10, minutes, note; session load = RPE × minutes (RQ3); re-analyses |
+| PUT | `/api/runs/{id}/notes` | Run notes for the Pipeline (contract section 9); re-analyses |
+| POST | `/api/runs/{id}/hr` | Sensor Logger export zip (or a lone HR CSV), up to 200 MB |
 | PATCH | `/api/files/{file_id}` | Move a file to another run (`{"run_id": "..."}` or `"new"`) |
 | POST | `/api/runs/{id}/process` | Re-run the Pipeline |
 | POST | `/api/runs/{id}/explanations` | LLM explanation (OpenRouter), stored with prompt, model, response, usage, cost, latency, number check |
@@ -48,7 +50,11 @@ Raw 500 Hz samples never go into MongoDB. No time series collection for now: the
 
 ## Pipeline hook
 
-`PIPELINE_MODE=fixture` (default) returns `fixtures/example-analysis.json`, an invented example, so everything works before the Pipeline exists. `PIPELINE_MODE=runpod` calls `runpod.pipeline.analyse_run(pod_files=[...], hr_files=[...]) -> dict` from `../analysis/`. That interface and the JSON shape are proposals for `docs/contracts/analysis-output.md` (Pipeline thread).
+`PIPELINE_MODE=runpod` (default) calls `runpod.pipeline.analyse_run(pod_files=[{path, pod_id, foot, position}], hr_files=[{path}], run_notes={...}, run_id=..., label=...)` from `../analysis/` in a worker thread and stores the result (`docs/contracts/analysis-output.md` v0.1; unknown contract versions are rejected). `hr_files` is the uploaded Sensor Logger export zip (up to 200 MB); the Pipeline unpacks it. Pod feet come from the file header, else `POD_FEET` (pod1 = right, pod2 = left). Run notes (session type, surface, phone position, treadmill speed schedule, notes) plus the RPE are passed as `run_notes`; saving either re-analyses the run.
+
+`PIPELINE_MODE=fixture` returns `fixtures/example-analysis.json`, an invented contract-shaped example used by the tests.
+
+The server's environment includes the Pipeline's libraries (numpy, pandas, scipy, pyarrow). Checked 14 Nov: with these versions (Python 3.13) both phone runs give exactly the Pipeline thread's metrics and findings.
 
 ## LLM explanations (RQ4)
 

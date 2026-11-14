@@ -1,15 +1,12 @@
-"""Adapter between the server and the Pipeline (analysis/runpod).
+"""Adapter between the server and the Pipeline (analysis/runpod), per docs/contracts/analysis-output.md.
 
-PIPELINE_MODE=fixture: returns server/fixtures/example-analysis.json (marked as a
-fixture) so the upload, storage and dashboard path can be tested before the
-Pipeline exists.
+PIPELINE_MODE=runpod (default): calls
+    runpod.pipeline.analyse_run(pod_files=[{path, pod_id, foot, position}], hr_files=[{path}],
+                                run_notes={...}, run_id=..., label=...)
+hr_files may be the stored Sensor Logger export zip; the Pipeline unpacks it.
 
-PIPELINE_MODE=runpod: calls the Pipeline. Proposed interface, to agree with the
-Pipeline thread in docs/contracts/analysis-output.md:
-
-    from runpod.pipeline import analyse_run
-    analysis: dict = analyse_run(pod_files=[{"path", "pod_id", "foot"}...],
-                                 hr_files=[{"path"}...])
+PIPELINE_MODE=fixture: returns server/fixtures/example-analysis.json, an invented,
+contract-shaped example used by the tests (no real data).
 
 Runs in a worker thread (blocking, CPU-bound).
 """
@@ -22,23 +19,62 @@ from pathlib import Path
 from .config import REPO_ROOT, SERVER_DIR, settings
 
 FIXTURE = SERVER_DIR / "fixtures" / "example-analysis.json"
+KNOWN_CONTRACTS = {"analysis-output v0.1"}  # contract section 8: reject versions we do not know
+FOOT_NAMES = {"L": "left", "R": "right"}
+
+
+class UnknownContract(ValueError):
+    pass
+
+
+def run_notes(run: dict) -> dict:
+    """Run notes for the Pipeline (contract section 9): entered notes plus the RPE."""
+    notes = {k: v for k, v in (run.get("run_notes") or {}).items() if v not in (None, "", [])}
+    rpe = run.get("rpe") or {}
+    if rpe.get("rpe") is not None:
+        notes["rpe"] = rpe["rpe"]
+    if rpe.get("note") and not notes.get("notes"):
+        notes["notes"] = rpe["note"]
+    return notes
+
+
+def pod_foot(f: dict) -> str | None:
+    """Foot from the file header (format v3), else from POD_FEET (e.g. pod1 = R)."""
+    foot = (f.get("header") or {}).get("foot") or f.get("foot")
+    if foot in FOOT_NAMES:
+        return foot
+    return settings.pod_foot_map().get(f["pod_id"])
+
+
+def check_contract(analysis: dict) -> None:
+    version = analysis.get("contract")
+    if version not in KNOWN_CONTRACTS:
+        raise UnknownContract(f"analysis contract {version!r} not supported (known: {sorted(KNOWN_CONTRACTS)})")
 
 
 def analyse(run: dict, pod_files: list[dict], hr_files: list[dict]) -> tuple[dict, str]:
     """Return (analysis JSON, source label)."""
+    notes = run_notes(run)
     if settings.pipeline_mode == "runpod":
         analysis_dir = str(REPO_ROOT / "analysis")
         if analysis_dir not in sys.path:
             sys.path.insert(0, analysis_dir)
         from runpod.pipeline import analyse_run  # type: ignore[import-not-found]
 
-        result = analyse_run(
-            pod_files=[{"path": str(Path(f["path"])), "pod_id": f["pod_id"], "foot": f.get("foot")} for f in pod_files],
-            hr_files=[{"path": str(Path(f["path"]))} for f in hr_files],
-        )
+        pods = []
+        for f in pod_files:
+            foot = pod_foot(f)
+            pods.append({"path": str(Path(f["path"])), "pod_id": f["pod_id"], "foot": foot,
+                         "position": f"{FOOT_NAMES[foot]} shoe, lace area" if foot else "shoe, side unknown"})
+        result = analyse_run(pod_files=pods, hr_files=[{"path": str(Path(f["path"]))} for f in hr_files],
+                             run_notes=notes, run_id=run["_id"], label=notes.get("session_type") or "run")
+        check_contract(result)
         return result, "runpod"
 
     analysis = copy.deepcopy(json.loads(FIXTURE.read_text()))
-    analysis.setdefault("run", {})["pods"] = sorted({f["pod_id"] for f in pod_files})
-    analysis["run"]["hr_files"] = len(hr_files)
+    analysis["run_id"] = run["_id"]
+    analysis["run"]["rpe"] = notes.get("rpe")
+    analysis["run"]["session_load_au"] = (round(notes["rpe"] * analysis["run"]["duration_min"])
+                                          if notes.get("rpe") is not None else None)
+    check_contract(analysis)
     return analysis, "fixture"

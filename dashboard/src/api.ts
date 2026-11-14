@@ -1,5 +1,5 @@
 // Typed calls to the FastAPI server. In development Vite proxies /api to :8080.
-import type { EvalSummary, Explanation, Question, Rpe, Run, RunDetail, RunTiming, UploadEvent } from "./types";
+import type { EvalSummary, Explanation, Question, Rpe, Run, RunDetail, RunNotes, RunTiming, UploadEvent } from "./types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
@@ -24,6 +24,8 @@ export const api = {
   uploads: () => request<UploadEvent[]>("/api/eval/uploads"),
   runTimings: () => request<RunTiming[]>("/api/eval/runs"),
   questions: () => request<Question[]>("/api/questions"),
+  createRun: () => request<{ run_id: string }>("/api/runs", { method: "POST" }),
+  setNotes: (id: string, notes: RunNotes) => request<RunNotes>(`/api/runs/${id}/notes`, json("PUT", notes)),
   setRpe: (id: string, rpe: { rpe: number; duration_min: number | null; note: string | null }) =>
     request<Rpe>(`/api/runs/${id}/rpe`, json("PUT", rpe)),
   uploadHr: (id: string, file: File) => {

@@ -37,8 +37,8 @@ function Checked({ e }: { e: Explanation }) {
   (e.number_check?.numbers ?? []).forEach((n, i) => {
     parts.push(text.slice(at, n.start));
     parts.push(
-      <mark key={i} className={n.matched ? "num-ok" : "num-bad"}
-        title={n.matched ? `Found in the data: ${n.json_path}` : "Not found in this run's data"}>{n.text}</mark>,
+      <mark key={i} className={!n.matched ? "num-bad" : n.rounded ? "num-round" : "num-ok"}
+        title={!n.matched ? "Not found in this run's data" : n.rounded ? `Rounded from the data (${n.json_path}): numbers should be quoted as given` : `Found as given: ${n.json_path}`}>{n.text}</mark>,
     );
     at = n.start + n.text.length;
   });
@@ -77,8 +77,8 @@ function Meta({ e, onRated }: { e: Explanation; onRated: () => void }) {
     <div className="stack-sm fade-up" style={{ gap: 10 }}>
       <div className="a-meta">
         {nc && (
-          <span className={`badge ${nc.unmatched === 0 ? "badge--live" : "badge--bad"}`}>
-            {nc.total - nc.unmatched} of {nc.total} numbers verified
+          <span className={`badge ${nc.unmatched === 0 ? (nc.rounded ? "badge--progress" : "badge--live") : "badge--bad"}`}>
+            {nc.total - nc.unmatched} of {nc.total} numbers found{nc.rounded ? ` · ${nc.rounded} rounded` : ""}
           </span>
         )}
         <span className="chip">{e.model ?? e.model_requested}</span>
@@ -91,7 +91,7 @@ function Meta({ e, onRated }: { e: Explanation; onRated: () => void }) {
             onClick={() => api.rate(e.id, n, null).then(() => { setRating(n); onRated(); })}>{n}</button>
         ))}
       </div>
-      <p className="label">AI answer from computed metrics only. It can make mistakes: dashed numbers were not found in the data.</p>
+      <p className="label">AI wording of the pipeline's findings. It can make mistakes: amber numbers were rounded, dashed red ones were not found in the data.</p>
     </div>
   );
 }
