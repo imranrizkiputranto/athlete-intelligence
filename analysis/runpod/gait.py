@@ -1,0 +1,185 @@
+"""Stage 5: gait events from a foot-mounted IMU, after Falbriard et al. (2018).
+
+Falbriard M, Meyer F, Mariani B, Millet GP, Aminian K (2018) Accurate estimation of
+running temporal parameters using foot-worn inertial sensors. Front. Physiol. 9:610.
+doi:10.3389/fphys.2018.00610. Method summary and claim ledger with page numbers:
+docs/analysis-design.md section 7.
+
+1. Foot frame (functional calibration, pp.2 to 3): Y = up, from the accelerometer in a
+   static standing spell; Z = principal axis of the running angular velocity in the
+   horizontal plane (pitch axis), pointing to the runner's right; X = Y x Z (forward).
+   The PCA sign is fixed with our mounting convention (IMU X arrow to the toe).
+2. Cycles (p.3): pitch angular velocity, low-passed at 60% of the stride frequency
+   (autocorrelation, 5 s windows); its maxima are mid-swing; a cycle runs from one
+   mid-swing to the next.
+3. Events (pp.3 to 4, Table 1): signals low-passed at 30 Hz; mid-stance = min |omega|
+   in 30 to 45% of the cycle; IC = min of pitch rate between its first zero-crossing and
+   mid-stance (k1); t1 = min of pitch rate between mid-stance and its last
+   zero-crossing; TC = first local max of vertical acceleration after t1 (t5), or t1.
+4. Per step: contact time = TC - IC (Eq. 1); stride time = next IC - IC (same foot);
+   swing time = next IC - TC.
+
+Filters are zero-phase (forward-backward); the paper does not state this (our choice).
+
+Written by Claude Code (AI), 2026-11-14.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+from scipy.signal import butter, find_peaks, sosfiltfilt
+
+from .config import Config
+from .streams import Stream
+
+
+# ---------------------------------------------------------------- calibration
+def find_static(s: Stream, cfg: Config, t_before: float | None = None) -> tuple[float, float] | None:
+    """First window of static standing (low gyro, |a| close to g), before t_before if given."""
+    g = cfg["gait"]
+    d = s.data
+    t = d["t_s"].to_numpy()
+    fs = 1 / np.median(np.diff(t))
+    n = max(2, int(g["static_window_s"] * fs))
+    gyro = np.sqrt(d.gx ** 2 + d.gy ** 2 + d.gz ** 2).to_numpy()
+    acc = np.sqrt(d.ax ** 2 + d.ay ** 2 + d.az ** 2).to_numpy()
+    limit = len(t) if t_before is None else int(np.searchsorted(t, t_before))
+    for i0 in range(0, max(0, limit - n), max(1, n // 4)):
+        sl = slice(i0, i0 + n)
+        if gyro[sl].max() < g["static_gyro_max_rads"] and abs(acc[sl].mean() - 9.80665) < g["static_acc_tol_ms2"]:
+            return float(t[i0]), float(t[i0 + n - 1])
+    return None
+
+
+def foot_frame(s: Stream, static: tuple[float, float], running: np.ndarray) -> tuple[np.ndarray, dict]:
+    """Rotation R (rows = foot X, Y, Z in sensor axes) and a short report."""
+    d = s.data
+    st = (d.t_s >= static[0]) & (d.t_s <= static[1])
+    up = d.loc[st, ["ax", "ay", "az"]].to_numpy().mean(axis=0)
+    y = up / np.linalg.norm(up)           # an accelerometer at rest reads +g upwards (background knowledge)
+    w = d.loc[running, ["gx", "gy", "gz"]].to_numpy()
+    w_h = w - np.outer(w @ y, y)          # angular velocity in the horizontal plane
+    _, _, vt = np.linalg.svd(w_h - w_h.mean(axis=0), full_matrices=False)
+    z = vt[0] - (vt[0] @ y) * y
+    z /= np.linalg.norm(z)
+    x = np.cross(y, z)
+    imu_x = np.array([1.0, 0.0, 0.0])     # mounting convention: IMU X arrow points to the toe
+    if x @ imu_x < 0:
+        z, x = -z, -x
+    R = np.vstack([x, y, z])
+    sv = np.linalg.svd(w_h - w_h.mean(axis=0), compute_uv=False) ** 2
+    imu_x_h = imu_x - (imu_x @ y) * y
+    yaw = float(np.degrees(np.arctan2(np.cross(x, imu_x_h) @ y, x @ imu_x_h)))
+    return R, {"static_t_s": [round(static[0], 2), round(static[1], 2)],
+               "up_in_sensor_axes": [round(float(v), 3) for v in y],
+               "pitch_axis_variance_pct": round(float(100 * sv[0] / sv.sum()), 1),
+               "foot_x_vs_imu_x_deg": round(yaw, 1)}
+
+
+# ---------------------------------------------------------------- helpers
+def _lowpass(x: np.ndarray, fc: float, fs: float) -> np.ndarray:
+    sos = butter(2, fc / (fs / 2), output="sos")
+    return sosfiltfilt(sos, x, axis=0)
+
+
+def _stride_freq(x: np.ndarray, fs: float, lag_s: tuple[float, float]) -> float | None:
+    x = x - x.mean()
+    ac = np.correlate(x, x, "full")[len(x) - 1:]
+    lo, hi = int(lag_s[0] * fs), min(int(lag_s[1] * fs), len(ac) - 1)
+    if hi <= lo or ac[0] <= 0:
+        return None
+    k = lo + int(np.argmax(ac[lo:hi]))
+    return fs / k if ac[k] > 0.3 * ac[0] else None
+
+
+def _zero_cross(x: np.ndarray, sign: str) -> np.ndarray:
+    if sign == "down":
+        return np.flatnonzero((x[:-1] >= 0) & (x[1:] < 0)) + 1
+    return np.flatnonzero((x[:-1] < 0) & (x[1:] >= 0)) + 1
+
+
+# ---------------------------------------------------------------- events
+def detect_steps(s: Stream, cfg: Config, running_spans: list[tuple[float, float]],
+                 static: tuple[float, float] | None = None) -> tuple[pd.DataFrame, dict]:
+    """One row per detected stride of this foot: t_ic, t_tc, t_t1 (run clock), contact_ms,
+    contact_t1_ms, stride_ms, swing_ms, valid."""
+    g = cfg["gait"]
+    d = s.data
+    t_run = d["t_run_s"].to_numpy()
+    fs = 1 / np.median(np.diff(d["t_s"].to_numpy()))
+    run_mask = np.zeros(len(d), bool)
+    for a, b in running_spans:
+        run_mask |= (t_run >= a) & (t_run <= b)
+    if static is None:
+        return pd.DataFrame(), {"status": "not_computed", "reason": "no static standing spell for calibration"}
+    if run_mask.sum() < 10 * fs:
+        return pd.DataFrame(), {"status": "not_computed", "reason": "less than 10 s of running"}
+    R, calib = foot_frame(s, static, run_mask)
+    acc = _lowpass(d[["ax", "ay", "az"]].to_numpy() @ R.T, g["prefilter_hz"], fs)
+    gyr = _lowpass(d[["gx", "gy", "gz"]].to_numpy() @ R.T, g["prefilter_hz"], fs)
+    pitch = gyr[:, 2]
+    a_vert = acc[:, 1]
+    w_norm = np.linalg.norm(gyr, axis=1)
+
+    # ---- mid-swing: maxima of pitch rate low-passed at 60% of the stride frequency, per window
+    win = int(g["stride_window_s"] * fs)
+    ms_idx: list[int] = []
+    for a, b in running_spans:
+        i_a, i_b = np.searchsorted(t_run, [a, b])
+        for c0 in range(i_a, i_b, win):
+            c1 = min(c0 + win, i_b)
+            if c1 - c0 < win // 2:
+                continue
+            f = _stride_freq(pitch[c0:c1], fs, tuple(g["stride_lag_s"]))
+            if f is None:
+                continue
+            p0, p1 = max(i_a, c0 - win), min(i_b, c1 + win)
+            ctx = _lowpass(pitch[p0:p1], g["midswing_cutoff_frac"] * f, fs)
+            pk, _ = find_peaks(ctx, height=0, distance=int(0.6 * fs / f))
+            ms_idx += [p0 + k for k in pk if c0 <= p0 + k < c1]
+    ms_idx = sorted(set(ms_idx))
+
+    rows = []
+    lo_ct, hi_ct = g["contact_ms"]
+    lo_st, hi_st = g["stride_s"]
+    for i0, i1 in zip(ms_idx[:-1], ms_idx[1:]):
+        T = (i1 - i0) / fs
+        if not (lo_st <= T <= hi_st):
+            continue
+        seg = pitch[i0:i1]
+        down = _zero_cross(seg, "down")
+        up = _zero_cross(seg, "up")
+        if not len(down) or not len(up):
+            continue
+        z_first, z_last = down[0], up[-1]
+        m0, m1 = int(g["midstance_frac"][0] * len(seg)), int(g["midstance_frac"][1] * len(seg))
+        mid = m0 + int(np.argmin(w_norm[i0 + m0:i0 + m1 + 1]))
+        if not (z_first < mid < z_last):
+            continue
+        k1 = z_first + int(np.argmin(seg[z_first:mid + 1]))
+        t1 = mid + int(np.argmin(seg[mid:z_last + 1]))
+        av = a_vert[i0 + t1:i0 + z_last + 1]
+        pk, _ = find_peaks(av)
+        t5 = t1 + int(pk[0]) if len(pk) else None
+        tc = t5 if (g["tc_feature"] == "t5" and t5 is not None) else t1
+        rows.append({"i_ic": i0 + k1, "i_tc": i0 + tc, "i_t1": i0 + t1,
+                     "tc_feature": "t5" if tc == t5 and g["tc_feature"] == "t5" else "t1"})
+    if not rows:
+        return pd.DataFrame(), {"status": "not_computed", "reason": "no complete gait cycles detected",
+                                "calibration": calib}
+    st = pd.DataFrame(rows)
+    st["t_ic"] = t_run[st.i_ic]
+    st["t_tc"] = t_run[st.i_tc]
+    st["t_t1"] = t_run[st.i_t1]
+    st["contact_ms"] = (st.t_tc - st.t_ic) * 1000
+    st["contact_t1_ms"] = (st.t_t1 - st.t_ic) * 1000
+    nxt = st.t_ic.shift(-1)
+    st["stride_ms"] = (nxt - st.t_ic) * 1000
+    st["swing_ms"] = (nxt - st.t_tc) * 1000
+    st.loc[st.stride_ms > hi_st * 1000, ["stride_ms", "swing_ms"]] = np.nan   # gap between cycles
+    st["valid"] = st.contact_ms.between(lo_ct, hi_ct)
+    st = st.drop(columns=["i_ic", "i_tc", "i_t1"])
+    info = {"status": "ok", "calibration": calib, "steps": int(len(st)), "valid_steps": int(st.valid.sum()),
+            "tc_feature": g["tc_feature"], "mid_swings": len(ms_idx)}
+    return st, info

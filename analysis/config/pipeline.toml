@@ -109,6 +109,24 @@ block_s = 60.0                   # moving-block bootstrap: per-second and per-wi
 seed = 20261113
 skew_limit = 1.0
 
+[gait]
+# Stage 5, after Falbriard et al. 2018 (Front. Physiol. 9:610); page refs in
+# docs/analysis-design.md section 7.
+prefilter_hz = 30.0              # 2nd-order Butterworth low-pass on acc and gyro (p.3)
+stride_window_s = 5.0            # autocorrelation window for the stride frequency (p.3)
+stride_lag_s = [0.5, 1.5]        # search range for the stride period (our choice)
+midswing_cutoff_frac = 0.6       # mid-swing low-pass at 60% of the stride frequency (p.3)
+midstance_frac = [0.30, 0.45]    # mid-stance = min |omega| in this part of the cycle (p.3)
+tc_feature = "t5"                # "t5" (first local max of A_vert after t1) or "t1" (p.4 Table 1)
+# Calibration: static standing spell (p.2 to 3), found before the start marker.
+static_window_s = 1.0
+static_gyro_max_rads = 0.15      # about 9 deg/s
+static_acc_tol_ms2 = 0.5
+# Plausibility (our choice; reference CT ranged 132 to 354 ms in the paper, p.5)
+contact_ms = [100, 450]
+stride_s = [0.5, 1.5]
+validated_speed_kmh = [10.0, 20.0]   # treadmill range of the validation (p.5)
+
 [findings]
 max_findings = 8
 

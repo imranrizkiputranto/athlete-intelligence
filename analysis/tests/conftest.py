@@ -180,3 +180,76 @@ def session_hr(t: np.ndarray) -> np.ndarray:
         hr[m] = 165 + 0.5 * (t[m] - a) / 60
     hr[(t >= 915) & (t < 1055)] = 150
     return hr
+
+
+# ---------------------------------------------------------------- synthetic foot pod (stage 5)
+def rotation(yaw_deg: float, tilt_deg: float) -> np.ndarray:
+    """Mount rotation M: sensor = M @ foot. Yaw about foot Y (up), then tilt about foot X."""
+    a, b = np.radians(yaw_deg), np.radians(tilt_deg)
+    Ry = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
+    Rx = np.array([[1, 0, 0], [0, np.cos(b), -np.sin(b)], [0, np.sin(b), np.cos(b)]])
+    return Rx @ Ry
+
+
+def synthetic_foot_pod(*, run_s: float = 120.0, stride_s: float = 0.714, ct_start_ms: float = 214.0,
+                       ct_end_ms: float = 234.0, mount=(20.0, 10.0), hz: int = 500, seed: int = 3,
+                       phase_s: float = 0.0):
+    """Foot pod on true time: 6 s standing, start jumps at 6 s, running from 10 s for run_s,
+    8 s standing, end jumps, 4 s standing. Pitch rate shaped like Falbriard 2018 Fig. 2:
+    +500 deg/s at mid-swing, a dip of -250 deg/s at IC, -30 deg/s in stance, a deep minimum
+    of -600 deg/s before TC; vertical acceleration with an impact at IC and a local maximum
+    at TC. Contact time rises linearly from ct_start_ms to ct_end_ms.
+    Returns (sensor-frame dataframe, truth table on true time, mount matrix)."""
+    rng = np.random.default_rng(seed)
+    end_run = 10.0 + run_s
+    t = np.arange(0, end_run + 14.0, 1 / hz)
+    pitch = np.zeros_like(t)
+    avert = np.full_like(t, G)
+    along = np.zeros_like(t)
+
+    def add(arr, amp, c, sd):
+        i0, i1 = np.searchsorted(t, [c - 5 * sd, c + 5 * sd])
+        arr[i0:i1] += amp * np.exp(-0.5 * ((t[i0:i1] - c) / sd) ** 2)
+
+    truth = []
+    ms = 10.0 + phase_s
+    n_cycles = int((run_s - phase_s) / stride_s)
+    T = stride_s
+    for i in range(n_cycles):
+        ct = (ct_start_ms + (ct_end_ms - ct_start_ms) * i / max(1, n_cycles - 1)) / 1000
+        ic, tc = ms + 0.25 * T, ms + 0.25 * T + ct
+        add(pitch, 500, ms, 0.12 * T)
+        add(pitch, -250, ic, 0.02 * T)
+        add(pitch, -600, tc - 0.05 * T, 0.05 * T)
+        i0, i1 = np.searchsorted(t, [ic, tc])
+        pitch[i0:i1] -= 30
+        add(avert, 30, ic + 0.01 * T, 0.01 * T)
+        add(avert, 8, tc, 0.02 * T)
+        add(avert, -6, ms + 0.8 * T, 0.08 * T)
+        j0, j1 = np.searchsorted(t, [ms, ms + T])
+        along[j0:j1] += 10 * np.sin(2 * np.pi * (t[j0:j1] - ms) / T)
+        if i < n_cycles - 1:
+            truth.append({"t_ic": ic, "t_tc": tc, "contact_ms": ct * 1000})
+        ms += T
+    add(pitch, 500, ms, 0.12 * T)
+    for t0 in (6.0, end_run + 8.0):
+        for k in range(3):
+            land = t0 + 0.5 * k
+            avert[(t > land - 0.28) & (t < land - 0.03)] = 0.3
+            add(avert, 70, land, 0.02)
+    foot_acc = np.vstack([along, avert, np.zeros_like(t)]).T + rng.normal(0, 0.05, (len(t), 3))
+    foot_gyr = np.vstack([np.zeros_like(t), np.zeros_like(t), np.radians(pitch)]).T + rng.normal(0, 0.01, (len(t), 3))
+    M = rotation(*mount)
+    acc, gyr = foot_acc @ M.T, foot_gyr @ M.T
+    df = pd.DataFrame({"t_s": t, "ax": acc[:, 0], "ay": acc[:, 1], "az": acc[:, 2],
+                       "gx": gyr[:, 0], "gy": gyr[:, 1], "gz": gyr[:, 2]})
+    return df, pd.DataFrame(truth), M
+
+
+def write_pod_parquet(df: pd.DataFrame, path: Path, *, pod_id: str, foot: str) -> Path:
+    """Samples table plus metadata JSON, as runpod.decode writes them (pod-data-file.md s.6, s.7)."""
+    import json
+    df.to_parquet(path, index=False)
+    path.with_name(path.stem + ".meta.json").write_text(json.dumps(
+        {"contract": "pod-data-file v0.1", "pod_id": pod_id, "foot": foot, "sample_hz": 500}))
+    return path

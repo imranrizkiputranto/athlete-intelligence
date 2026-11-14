@@ -64,8 +64,60 @@ All the streams are read into one internal form: a time column in seconds on the
 
 1. **Matched pace needs speed.** Neither the pod nor the HR file measures it. **Decided (Imran, 13 Nov):** runs are mainly on the treadmill, so speed comes from a speed schedule in the run notes. Location (GPS) is switched on in Sensor Logger for outdoor runs. Without either, "matched pace" falls back to "matched cadence ±3%", with a caveat in the output.
 2. **HR has no jump marker of its own.** The strap is too slow (about 1 Hz) to show jumps, so HR is timed through the phone, and the phone must record its accelerometer on every run. **Decided (Imran, 13 Nov):** the App uploads the whole Sensor Logger export. Bluetooth delivery latency is unknown, so I'll state it as a limitation.
-2a. **A missing end marker is handled, not assumed away.** The 27 Oct threshold run has jumps at the start only. With one marker, the pipeline aligns streams at the start, reports drift as `not_computed` (caveat `marker_missing_end`), and records the drift a pod clock could build up over the run as a stated limitation. Phone-only runs need no drift correction, because phone motion and HR share the phone clock.
+2a. **A missing end marker is handled, not assumed away.** (Both phone runs turned out to have end markers, confirmed in the raw data on 13 Nov; see the worklog.) With one marker, the pipeline aligns streams at the start, reports drift as `not_computed` (caveat `marker_missing_end`), and records the drift a pod clock could build up over the run as a stated limitation. Phone-only runs need no drift correction, because phone motion and HR share the phone clock.
 3. **No independent reference for contact time** since the 10 Nov "no slow-motion video" decision. RQ1 v0.4 still names 240 fps video. This doesn't block the pipeline.
 4. **Asymmetry index and HR-drift definitions** need sources before the report uses them.
 5. **Pod open questions 3 and 5** (`pod-data-file.md`): Parquet is fine; rotation into a foot frame and calibration belong in the Pipeline.
 6. **Privacy:** the output JSON holds per-minute HR. It stays out of the public repo unless Imran decides otherwise, and the App sends only the `llm_input` block to the LLM (contract section 5).
+
+## 6. Remaining work (14 Nov 2026)
+
+Pipeline 0.2.1 runs end to end on phone data (stages 1 to 4, 6 for cadence and HR, 7). Still to do, most important first.
+
+**Before pod data arrives (about 17 to 18 Nov)**
+
+1. **Stage 5, gait events:** **built 14 Nov (pipeline 0.3.0)** after reading Falbriard 2018 in full (section 7): contact time, stride and swing time per foot, early vs late, provisional asymmetry; tested on synthetic pod data only. Foot-strike angle still to do (needs Falbriard 2020 read in full).
+2. **Foot frame and calibration:** **built 14 Nov** as the paper's functional calibration (section 7); the gyro bias and accelerometer offsets are not yet corrected (`pod-data-file.md` open question 5).
+3. **Pod assumptions to check on the first real pod run:** the jump-landing threshold for a foot sensor (`sync.landing_min_ms2_pod`, placeholder); whether a foot in a jump reads near free fall like the thigh; the one-cycle-per-stride cadence rule for foot pods; pod-to-phone and left-to-right alignment; the pod footer counters (samples lost, battery) for RQ5, which need Firmware's decoder to read format v3.
+
+**For the report (any time)**
+
+4. **Contact time vs HR lagged cross-correlation** (RQ2), once stage 5 exists.
+5. **Across-run script** (RQ3): late-vs-early changes against session RPE × minutes over the data window, plus report figures generated from the analysis JSON files.
+6. **Sources read in full** for the asymmetry index formula and the HR drift definition (both flagged `definition_unsourced` until then).
+7. **Small items:** a run-notes template; the Pipeline's own processing time in each output (RQ5); Imran's approval of `analysis-output.md` (still draft v0.1).
+
+
+## 7. Stage 5 method: gait events (from Falbriard et al. 2018, read in full 14 Nov 2026)
+
+Source: Falbriard M, Meyer F, Mariani B, Millet GP, Aminian K (2018) "Accurate Estimation of Running Temporal Parameters Using Foot-Worn Inertial Sensors", *Front. Physiol.* 9:610, doi:10.3389/fphys.2018.00610. Full text read from the PDF in `Project/papers/` (text pp.1 to 10, Figures 2 and 4 viewed). Page numbers are the journal's.
+
+**Claim ledger**
+
+| Claim used | Where | Supporting text (short) |
+| :--- | :--- | :--- |
+| Set-up comparable to ours: one IMU on the dorsum of each foot, 3D acc and gyro at 500 Hz, ±16 g and ±2000 °/s | p.2, Methods "IMU Based System" | "measured both 3D acceleration and 3D angular velocity at 500 Hz" |
+| Population and conditions: 41 adults (35 analysed), instrumented treadmill, 10 to 20 km/h; 8 km/h trials removed | p.2, p.5 Results | "running speed recorded ranged from 10 to 20 km/h" |
+| Functional calibration: Y up from gravity in static standing; rotation about vertical by PCA, assuming most foot rotation is about Z (pitch); Z points to the subject's right, X distal | pp.2 to 3 | "requires static standing periods"; "Principal Component Analysis to find the rotation angle around the ZT axis" |
+| Cycles: mid-swing to mid-swing, mid-swing = maximum of pitch angular velocity Ωp, found after a 2nd-order Butterworth low-pass at 60% of the stride frequency (autocorrelation, 5 s sliding window) | p.3 "Gait Cycle Detection" | "cut-off frequency was set at 60% of the stride frequency" |
+| Pre-filter: 2nd-order low-pass Butterworth, fc = 30 Hz, on acceleration and angular velocity | p.3 | "(fc = 30 Hz)" |
+| Mid-stance = minimum of the angular velocity norm within 30 to 45% of the cycle; IC zone = first zero-crossing of Ωp to mid-stance; TC zone = mid-stance to last zero-crossing of Ωp | p.3 | "minimum within the 30–45% time-range of each mid-swing to mid-swing cycle" |
+| IC = minimum of Ωp in the IC zone (k1); TC = minimum of Ωp in the TC zone (t1), or first local maximum of vertical acceleration after t1 (t5) | p.4 Table 1 | k1, t1, t5 rules |
+| CT = TC − IC; flight = IC(i+1) − TC(i); swing = IC(i+2) − TC(i); step = IC(i+1) − IC(i) (i alternates feet) | p.3 Eqs 1 to 4 | "CTi = TCi − ICi" |
+| Event precision (validation set, median ± IQR): k1 2 ± 1 ms; t1 4 ± 2 ms; t5 4 ± 2 ms. Bias: k1 +11 ms, t1 −21 ms, t5 −4 ms | p.5, p.6 Table 2 | Table 2 validation columns |
+| CT error (validation, vs force plate at 7 %BW): (k1, t1) bias −30 ms, precision 4 ms (−13.8%); (k1, t5) bias −15 ms, precision 5 ms (−7.1%) | p.7 Table 3 | Table 3 rows k1 t1, k1 t5 |
+| Speed significantly affects the bias of t1, t4, t5 and k8; the t5 median-bias range over speeds is about half that of t1 (10 vs 21 ms), so (k1, t5) is recommended to reduce the speed effect | pp.5, 7 to 8 | "(k1, t5) candidate can be used" |
+| A linear correction reduced CT bias to −2 ms (k1, t1) and 1 ms (k1, t5), but its coefficients are shown only as lines in Figure 4, not printed | p.8, Figure 4 | "using the coefficients from the best linear fit" |
+| Limitations: possible foot-strike-type effect on IC (bimodal k1 errors); level treadmill running only; uphill/downhill untested | p.8 Discussion | "type of foot-strike employed ... could also introduce an error" |
+
+**Discrepancy noted:** the abstract gives CT bias "less than 12 ± 10 ms" (p.1), the conclusion "less than 15 ± 12 ms" (p.9), and Table 3 gives −15 ms (k1, t5) and −30 ms (k1, t1). The table values are used.
+
+**Our implementation (decisions, mine unless stated)**
+
+- Events: IC = k1, TC = t5 (the paper's speed-robust pair); t1 also computed and reported for comparison. No bias correction (coefficients not published). Absolute contact time therefore carries a known short bias of about 15 ms (Table 3); early vs late comparisons at matched speed are within-runner differences, where a constant bias would largely cancel (my reasoning, not a paper claim; the bias is speed-dependent, which matched speed limits).
+- Calibration: Y from the standing spell before the start marker; Z by PCA of the running angular velocity in the horizontal plane, as in the paper; the PCA sign ambiguity resolved with our mounting convention (IMU X arrow to the toe, `pod-data-file.md` s.5).
+- Filters zero-phase (forward-backward); the paper does not say whether its filters were causal (my choice, so no filter delay shifts event times).
+- Validated range: 10 to 20 km/h on a level treadmill. Steps outside it (e.g. our 7.2 km/h warm-up) get the caveat `outside_validated_speed`.
+- Plausibility: contact time 100 to 450 ms and stride 0.5 to 1.5 s kept; others flagged (thresholds in config; the paper's reference CT ranged 132 to 354 ms, p.5).
+- One pod gives CT, stride time and swing time; flight time and step time need both feet (Eqs 2 and 4).
+- Not from this paper: asymmetry index (still unsourced), foot-strike angle (Falbriard 2020 not yet read in full this session).

@@ -25,6 +25,10 @@ CAVEAT_TEXT = {
     "skewed_distribution": "Some values were skewed, so medians were used.",
     "gaps_present": "Some data is missing (gaps in the recording).",
     "single_run_exploratory": "This is one run, so changes describe this session only.",
+    "ct_known_bias": "Contact time from the pod method reads about 15 ms shorter than a force plate in the validation study; changes between windows at the same speed are less affected than absolute values.",
+    "no_independent_reference": "Contact time has not been checked against an independent reference for this runner.",
+    "outside_validated_speed": "The matched speed is outside the 10 to 20 km/h range the contact-time method was validated for.",
+    "single_pod": "Only one foot pod was worn, so left vs right asymmetry was not measured.",
 }
 
 _NUM = re.compile(r"-?\d+(?:\.\d+)?")
@@ -82,6 +86,24 @@ def build_findings(metrics_list: list[dict], windows: dict, segments: list[dict]
                 f"leaving out the first {_f(cfg['windows']['settle_min'])} min of each: "
                 f"{_f(l['value'])} vs {_f(e['value'])} bpm.",
                 [d["id"], e["id"], l["id"]], "hr", d)
+    for side in ("left", "right"):
+        d = _get(M, f"contact_time_ms.late_vs_early.{side}")
+        e, l = _get(M, f"contact_time_ms.early.{side}"), _get(M, f"contact_time_ms.late.{side}")
+        if d and e and l:
+            if abs(d["value"]) < 0.1:
+                text = (f"Ground contact time ({side} foot) was about the same in the late window as in the early "
+                        f"window: {_f(l['value'])} vs {_f(e['value'])} ms.")
+            else:
+                word = "longer" if d["value"] > 0 else "shorter"
+                text = (f"Ground contact time ({side} foot) was {_f(abs(d['value']))}% {word} in the late window "
+                        f"than in the early window: {_f(l['value'])} vs {_f(e['value'])} ms.")
+            add(text, [d["id"], e["id"], l["id"]], "contact", d)
+    a = _get(M, "contact_time_asymmetry.late_vs_early.both")
+    ae, al = _get(M, "contact_time_asymmetry.early.both"), _get(M, "contact_time_asymmetry.late.both")
+    if a and ae and al:
+        word = "larger" if a["value"] > 0 else "smaller" if a["value"] < 0 else "unchanged"
+        add(f"Left vs right contact-time asymmetry was {_f(abs(a['value']))} percentage points {word} late than early "
+            f"({_f(al['value'])}% vs {_f(ae['value'])}%).", [a["id"], ae["id"], al["id"]], "asymmetry", a)
     for m in metrics_list:
         if m["id"].startswith("hr_drift_bpm_per_min.seg") and m["value"] is not None:
             word = "rose" if m["value"] > 0 else "fell"
@@ -93,11 +115,16 @@ def build_findings(metrics_list: list[dict], windows: dict, segments: list[dict]
         d, e, l = (_get(M, "cadence_spm.late_vs_early.both"), _get(M, "cadence_spm.early.both"),
                    _get(M, "cadence_spm.late.both"))
         if d and e and l:
-            word = "higher" if d["value"] > 0 else "lower" if d["value"] < 0 else "unchanged"
-            add(f"Cadence was {_f(abs(d['value']))}% {word} in the late window than in the early window: "
-                f"{_f(l['value'])} vs {_f(e['value'])} steps/min.",
+            if abs(d["value"]) < 0.1:
+                text = (f"Cadence was about the same in the late window as in the early window: "
+                        f"{_f(l['value'])} vs {_f(e['value'])} steps/min.")
+            else:
+                word = "higher" if d["value"] > 0 else "lower"
+                text = (f"Cadence was {_f(abs(d['value']))}% {word} in the late window than in the early window: "
+                        f"{_f(l['value'])} vs {_f(e['value'])} steps/min.")
+            add(text,
                 [d["id"], e["id"], l["id"]], "cadence", d)
-    order = {"hr": 0, "hr_drift": 1, "cadence": 2}
+    order = {"contact": 0, "asymmetry": 1, "hr": 2, "hr_drift": 3, "cadence": 4}
     out.sort(key=lambda f: (order.get(f["kind"], 9), int(f["id"][1:])))
     out = out[: cfg["findings"]["max_findings"]]
     for i, f in enumerate(out, 1):
@@ -106,7 +133,7 @@ def build_findings(metrics_list: list[dict], windows: dict, segments: list[dict]
 
 
 HEADLINE = ("cadence_spm.whole.both", "hr_mean_bpm.whole.both", "hr_drift_bpm_per_min.steady.both",
-            "running_min.whole.both")
+            "running_min.whole.both", "contact_time_ms.whole.left", "contact_time_ms.whole.right")
 
 
 def build_llm_input(run: dict, windows: dict, findings: list[dict], metrics_list: list[dict],

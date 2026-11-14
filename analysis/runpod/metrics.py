@@ -87,7 +87,7 @@ def _block_len(t: np.ndarray, block_s: float) -> int:
 
 
 def compute_metrics(seg: dict, cad: pd.DataFrame, hr: pd.DataFrame | None, *, foot_mounted: bool,
-                    movement_desc: str, cfg: Config) -> list[dict]:
+                    movement_desc: str, cfg: Config, steps: dict[str, pd.DataFrame] | None = None) -> list[dict]:
     rng = np.random.default_rng(cfg["stats"]["seed"])
     block_s = cfg["stats"]["block_s"]
     skew_limit = cfg["stats"]["skew_limit"]
@@ -179,7 +179,17 @@ def compute_metrics(seg: dict, cad: pd.DataFrame, hr: pd.DataFrame | None, *, fo
                           move_cav + match_cav, cfg, rng, block_s, skew_limit, cad_method,
                           scope="last_vs_first_steady", names=("first_steady", "last_steady"))
 
-    # ---- foot-only metrics
+    # ---- foot-only metrics (stage 5)
+    if steps:
+        compute_gait_metrics(out, seg, steps, cfg, rng)
+        if len(steps) < 2:
+            out.append(metric("contact_time_asymmetry.whole.both", "Left vs right contact-time asymmetry", None, "%",
+                              None, status="not_valid", caveats=["single_pod"], method="needs both feet",
+                              reason="only one foot pod in this run"))
+    if foot_mounted:
+        out.append(metric("foot_strike_angle_deg.whole.both", "Foot-strike angle", None, "deg", None,
+                          status="not_computed", method="not built yet",
+                          reason="needs Falbriard 2020 read in full before implementing"))
     if not foot_mounted:
         for mid, label in (("contact_time_ms.whole.both", "Ground contact time"),
                            ("contact_time_asymmetry.whole.both", "Left vs right contact-time asymmetry"),
@@ -191,11 +201,11 @@ def compute_metrics(seg: dict, cad: pd.DataFrame, hr: pd.DataFrame | None, *, fo
 
 
 def _diff_metrics(out, qty, name, df, col, e, l, unit, relative, cav, cfg, rng, block_s, skew_limit, src,
-                  scope="late_vs_early", names=("early", "late")):
+                  scope="late_vs_early", names=("early", "late"), side="both"):
     te, ye = _window(df, e["t_start_s"], e["t_end_s"], col)
     tl, yl = _window(df, l["t_start_s"], l["t_end_s"], col)
     if len(ye) < 10 or len(yl) < 10:
-        out.append(metric(f"{qty}.{scope}.both", f"{name} change, {scope.replace('_', ' ')}", None,
+        out.append(metric(f"{qty}.{scope}.{side}", f"{name} change, {scope.replace('_', ' ')}", None,
                           "%" if relative else unit, None, caveats=cav + ["short_window"]))
         return
     sk = (float(skew(ye)), float(skew(yl)))
@@ -207,7 +217,7 @@ def _diff_metrics(out, qty, name, df, col, e, l, unit, relative, cav, cfg, rng, 
     bl = boot_stat(yl, _block_len(tl, block_s), cfg, stat, rng)
     ve, vl = float(stat(ye)), float(stat(yl))
     for nm, v, n, w in ((names[0], ve, len(ye), e), (names[1], vl, len(yl), l)):
-        out.append(metric(f"{qty}.{nm}.both", f"{name}, {nm.replace('_', ' ')} window ({w['segment_label']})", v, unit, n,
+        out.append(metric(f"{qty}.{nm}.{side}", f"{name}, {nm.replace('_', ' ')} window ({w['segment_label']})", v, unit, n,
                           caveats=cav + extra_cav, method=f"{stat_name} of {src}",
                           window=[w["t_start_s"], w["t_end_s"]]))
     if relative:
@@ -216,8 +226,69 @@ def _diff_metrics(out, qty, name, df, col, e, l, unit, relative, cav, cfg, rng, 
     else:
         val, ci = vl - ve, _ci(bl - be)
         u = unit
-    out.append(metric(f"{qty}.{scope}.both", f"{name} change, {names[1].replace('_', ' ')} vs {names[0].replace('_', ' ')}",
+    out.append(metric(f"{qty}.{scope}.{side}", f"{name} change, {names[1].replace('_', ' ')} vs {names[0].replace('_', ' ')}",
                       val, u, len(ye) + len(yl), ci=ci, caveats=cav + extra_cav,
                       method=(f"{stat_name} {names[1]} minus {names[0]}{' as % of ' + names[0] if relative else ''}; "
                               f"moving-block bootstrap 95% CI ({block_s:g} s blocks)"),
                       skew=[round(sk[0], 2), round(sk[1], 2)]))
+
+
+# ---------------------------------------------------------------- stage 5 metrics
+GAIT_REF = ("Falbriard et al. 2018 (Front. Physiol. 9:610): IC = min pitch rate (k1), "
+            "TC = first local max of vertical acceleration after the stance pitch-rate minimum (t5)")
+
+
+def compute_gait_metrics(out: list[dict], seg: dict, steps: dict[str, pd.DataFrame], cfg: Config, rng) -> None:
+    """Contact time, stride time and swing time per foot; early vs late; left vs right."""
+    block_s, skew_limit = cfg["stats"]["block_s"], cfg["stats"]["skew_limit"]
+    trim = cfg["windows"]["edge_trim_s"]
+    lo, hi = cfg["gait"]["validated_speed_kmh"]
+    win = seg.get("windows") or {}
+    base_cav = ["ct_known_bias", "no_independent_reference"]
+    if win.get("matched_by") == "speed" and not (lo <= win["matched_value"] <= hi):
+        base_cav.append("outside_validated_speed")
+    match_cav = (["speed_from_run_notes"] if win.get("matched_by") == "speed"
+                 else ["no_speed_matched_by_cadence"] if win else [])
+    method = f"median over valid steps; {GAIT_REF}"
+    for side, st in steps.items():
+        v = st[st.valid].rename(columns={"t_ic": "t_run_s"})
+        if v.empty:
+            continue
+        out.append(metric(f"contact_time_ms.whole.{side}", f"Ground contact time, whole run ({side} foot)",
+                          v.contact_ms.median(), "ms", len(v), caveats=base_cav, method=method,
+                          contact_t1_ms=_r(v.contact_t1_ms.median(), "ms")))
+        out.append(metric(f"stride_time_ms.whole.{side}", f"Stride time, whole run ({side} foot)",
+                          v.stride_ms.median(), "ms", int(v.stride_ms.notna().sum()), method=method))
+        out.append(metric(f"swing_time_ms.whole.{side}", f"Swing time, whole run ({side} foot)",
+                          v.swing_ms.median(), "ms", int(v.swing_ms.notna().sum()), caveats=["ct_known_bias"],
+                          method=method))
+        for s_ in seg["segments"]:
+            if s_["kind"] in ("marker", "stop"):
+                continue
+            w = v[(v.t_run_s >= s_["t_start_s"]) & (v.t_run_s <= s_["t_end_s"] - trim)]
+            out.append(metric(f"contact_time_ms.{s_['id']}.{side}", f"Ground contact time, {s_['label']} ({side} foot)",
+                              w.contact_ms.median() if len(w) else None, "ms", len(w), caveats=base_cav, method=method))
+        if win:
+            e, l = win["early"], win["late"]
+            _diff_metrics(out, "contact_time_ms", f"Ground contact time ({side} foot)", v, "contact_ms", e, l, "ms",
+                          True, base_cav + match_cav, cfg, rng, block_s, skew_limit, "valid steps", side=side)
+
+    if {"left", "right"} <= set(steps) and win:
+        # left vs right: (right - left) / mean of both x 100, per window (definition not yet sourced)
+        for nm in ("early", "late"):
+            L = next((m for m in out if m["id"] == f"contact_time_ms.{nm}.left"), None)
+            Rm = next((m for m in out if m["id"] == f"contact_time_ms.{nm}.right"), None)
+            if L and Rm and L["value"] and Rm["value"]:
+                asym = (Rm["value"] - L["value"]) / ((Rm["value"] + L["value"]) / 2) * 100
+                out.append(metric(f"contact_time_asymmetry.{nm}.both", f"Contact-time asymmetry, {nm} window",
+                                  asym, "%", (L["n"] or 0) + (Rm["n"] or 0),
+                                  caveats=base_cav + match_cav + ["definition_unsourced"],
+                                  method="(right - left) / mean(left, right) x 100 of the window values"))
+        ae = next((m for m in out if m["id"] == "contact_time_asymmetry.early.both"), None)
+        al = next((m for m in out if m["id"] == "contact_time_asymmetry.late.both"), None)
+        if ae and al:
+            out.append(metric("contact_time_asymmetry.late_vs_early.both", "Contact-time asymmetry change, late vs early",
+                              abs(al["value"]) - abs(ae["value"]), "%", None,
+                              caveats=base_cav + match_cav + ["definition_unsourced"],
+                              method="|asymmetry late| - |asymmetry early|, percentage points; no CI yet"))
+

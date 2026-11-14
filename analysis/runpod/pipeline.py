@@ -32,6 +32,7 @@ from . import __version__
 from .config import REPO_ROOT, Config, load_config
 from .cadence import cadence_series, running_mask
 from .findings import build_findings, build_llm_input
+from .gait import detect_steps, find_static
 from .metrics import compute_metrics
 from .quality import check_stream
 from .segments import segment_run
@@ -193,11 +194,29 @@ def _analyse_run(_tmp: Path, pod_files: list[dict] | None = None, hr_files: list
         cad = cadence_series(move, cfg, mask)
         seg = segment_run(mask, cad, sync, notes, cfg)
 
-    # ---- stage 6 (partial): metrics from cadence and HR
+    # ---- stage 5: gait events on every foot-mounted pod
+    gait_info: dict = {}
+    steps: dict = {}
+    if seg.get("running"):
+        r = seg["running"]
+        edges = [r["t_start_s"]] + [x for st_ in r["stops"] for x in st_] + [r["t_end_s"]]
+        spans = [(edges[i], edges[i + 1]) for i in range(0, len(edges), 2)]
+        for s in streams:
+            if s.kind != "imu" or not s.is_foot_mounted:
+                continue
+            side = {"pod_left": "left", "pod_right": "right"}.get(s.name, s.name)
+            mk = ((sync.get("markers") or {}).get(s.name) or {}).get("start")
+            static = find_static(s, cfg, t_before=mk["jumps_t_s"][0] if mk else None)
+            st_df, info = detect_steps(s, cfg, spans, static)
+            gait_info[side] = info
+            if not st_df.empty:
+                steps[side] = st_df
+
+    # ---- stage 6: metrics from cadence, HR and gait events
     metrics_list: list[dict] = []
     if cad is not None and seg.get("status") != "not_computed":
         metrics_list = compute_metrics(seg, cad, hr_df, foot_mounted=move.is_foot_mounted,
-                                       movement_desc=f"{move.device}, {move.position}", cfg=cfg)
+                                       movement_desc=f"{move.device}, {move.position}", cfg=cfg, steps=steps)
 
     duration_min = sync.get("duration_marker_to_marker_min")
     duration_basis = "start marker to end marker"
@@ -265,6 +284,7 @@ def _analyse_run(_tmp: Path, pod_files: list[dict] | None = None, hr_files: list
         "sensor_logger_export": sources_meta,
         "quality": {"streams": quality, "exclusions": exclusions, "caveats": caveats},
         "sync": sync,
+        "gait": gait_info or {"status": "not_computed", "reason": "no foot-mounted pod in this run"},
         "segments": seg.get("segments", []),
         "segmentation": {k: v for k, v in seg.items() if k != "segments"},
         "metrics": metrics_list,
@@ -274,11 +294,12 @@ def _analyse_run(_tmp: Path, pod_files: list[dict] | None = None, hr_files: list
         "session_impact": {"rpe": rpe, "duration_min": duration_min, "session_load_au": load, "metric_ids": impact_ids},
         "findings": findings,
         "llm_input": llm_input,
-        "figures": build_figures(cad, hr_df, seg, sync),
+        "figures": build_figures(cad, hr_df, seg, sync, steps),
         "caveats": all_caveats,
         "stages": {"readers": "done", "quality": "done", "sync": stage(sync.get("status") != "not_computed"),
-                   "segments": stage(seg.get("status") != "not_computed"), "gait": "not_computed",
-                   "fatigue": "partial: cadence and heart rate only" if metrics_list else "not_computed",
+                   "segments": stage(seg.get("status") != "not_computed"), "gait": stage(bool(steps)),
+                   "fatigue": ("done" if steps else "partial: cadence and heart rate only") if metrics_list
+                   else "not_computed",
                    "findings": stage(bool(findings))},
     }
 
@@ -289,8 +310,14 @@ def _series(t: np.ndarray, v: np.ndarray, unit: str, max_points: int = 2000) -> 
     return {"t_s": [round(float(x), 1) for x in t[::step]], "values": vv, "unit": unit}
 
 
-def build_figures(cad, hr_df, seg, sync) -> dict:
+def build_figures(cad, hr_df, seg, sync, steps=None) -> dict:
     fig: dict = {}
+    for side, st in (steps or {}).items():
+        v = st[st.valid]
+        if len(v):
+            b = (v.t_ic // 10) * 10
+            g = v.groupby(b).contact_ms.median()
+            fig[f"contact_time_ms_{side}"] = _series(g.index.to_numpy() + 5, g.to_numpy(), "ms")
     if hr_df is not None and len(hr_df):
         b = (hr_df.t_run_s // 5) * 5
         g = hr_df.groupby(b).hr_bpm.mean()

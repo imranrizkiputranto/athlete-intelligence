@@ -255,6 +255,15 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 | f156d66 | 552ff15 | Pipeline 0.2.1: readers, quality, sync, segments, cadence and HR metrics, findings |
 | 4bbf2bc | d63cc13 | Restyle dashboard with a sporty theme, training feed and run tabs |
 
+## 2026-11-14 (Claude Code, Pipeline thread)
+
+**Stage 5: gait events (pipeline 0.3.0)** (T, R)
+- Read Falbriard et al. (2018) *Front. Physiol.* 9:610 in full (PDF from Imran in `Project/papers/`; text and Figures 2 and 4). Claim ledger with page numbers in `docs/analysis-design.md` section 7. Their set-up matches ours closely (dorsum IMU, 500 Hz, ±16 g, ±2000 °/s) but was validated on a level treadmill at 10 to 20 km/h only.
+- Implemented (`runpod/gait.py`): functional calibration (Y from a static standing spell before the start marker, pitch axis by PCA, sign from the IMU-X-to-toe convention); mid-swing to mid-swing cycles (pitch rate low-passed at 60% of the stride frequency, 5 s autocorrelation windows); IC = k1, TC = t5 (the paper's speed-robust pair), t1 also kept; contact, stride and swing time per step; plausibility 100 to 450 ms and 0.5 to 1.5 s. No bias correction: the paper's correction coefficients are only drawn in Figure 4, not printed. Filters zero-phase (our choice; not stated in the paper).
+- Metrics: contact time per foot (whole, per segment, early, late, late vs early with block-bootstrap CI); stride and swing time; left vs right asymmetry per window, flagged `definition_unsourced`. Findings lead with contact time. Caveats `ct_known_bias` (about −15 ms, Table 3) and `outside_validated_speed`.
+- Tests (`tests/test_gait.py`, synthetic pods shaped after the paper's Fig. 2 with known event times and mounting rotations): IC within 5 ms and contact time within 6 ms of the planted values for two mountings; mounting yaw recovered within 2°; stride 714 ms recovered; a 13 min two-pod run with left contact time rising 214 → 234 ms and right 214 → 244 ms gives +4.1% (left) and +6.0% (right) late vs early, CI above zero, and asymmetry growing 2.0 → 3.8%. 34 tests pass. Phone runs unchanged (contact time `not_valid`).
+- Not validated on real pod data. First pod run to check: calibration report (`gait.<foot>.calibration`), steps vs expected stride count, contact times in a plausible range, t5 vs t1 behaviour.
+
 ## 2026-11-14 (Claude Code, App thread)
 
 **App aligned to the analysis-output contract (pipeline 0.2.x/0.3.0)** (I, S, R)
