@@ -4,7 +4,7 @@ Synthetic data has known answers (units, planted gaps), so the tests check the
 code against truth rather than against itself. Real runs are tested only when the
 raw folder exists (RUNPOD_RAW, or the default Cowork OS path); they are never in git.
 
-Written by Claude Code (AI), 2026-11-13. See docs/ai-use.md.
+Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

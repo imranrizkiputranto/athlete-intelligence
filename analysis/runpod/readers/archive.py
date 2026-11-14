@@ -6,7 +6,7 @@ refused, and the total uncompressed size is capped (max_unzipped_mb in the confi
 so a malformed or hostile archive cannot write outside the temporary folder or fill
 the disk. The archive itself is never modified.
 
-Written by Claude Code (AI), 2026-11-13. See docs/ai-use.md.
+Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

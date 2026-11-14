@@ -4,7 +4,7 @@
 folder holding pod files (*.BIN, or *.parquet/*.csv with .meta.json) and/or Sensor
 Logger exports (subfolders or .zip files). Raw folders are only read, never written.
 
-Written by Claude Code (AI), 2026-11-13. See docs/ai-use.md.
+Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

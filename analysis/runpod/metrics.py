@@ -15,7 +15,7 @@ HR drift = least-squares slope of HR against time within a steady segment, after
 settle_min. This definition is background knowledge, not yet from a source read in
 full, hence the caveat `definition_unsourced`.
 
-Written by Claude Code (AI), 2026-11-13. See docs/ai-use.md.
+Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

@@ -5,7 +5,7 @@ runpod.decode) or the decoded samples table (.parquet or .csv) with its sibling
 .meta.json, as defined in docs/contracts/pod-data-file.md sections 6 and 7.
 Units: m/s^2 (gravity included) and rad/s, IMU axes, no calibration applied.
 
-Written by Claude Code (AI), 2026-11-13. See docs/ai-use.md.
+Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

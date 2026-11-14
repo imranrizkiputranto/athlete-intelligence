@@ -7,7 +7,7 @@
 | **Output contract** | `docs/contracts/analysis-output.md` (draft v0.1) |
 | **Inputs** | `docs/contracts/pod-data-file.md` (Firmware, draft v0.1); Sensor Logger export folder (HR, and phone motion as fallback) |
 
-Written by Claude Code (AI) for Imran; see `docs/ai-use.md`. Lecture 4 citations are slide numbers (s.) and transcript lines (L) from `Week 5/SIOT_Lecture4_DataAnalytics.pdf` and its captions file. Literature citations come from the project log's page-cited scan; I have not yet read those papers myself, so I'll read them in full before I implement the gait-event step (stage 5).
+Written by Claude Code (AI) for Imran. Lecture 4 citations are slide numbers (s.) and transcript lines (L) from `Week 5/SIOT_Lecture4_DataAnalytics.pdf` and its captions file. Literature citations come from the project log's page-cited scan; I have not yet read those papers myself, so I'll read them in full before I implement the gait-event step (stage 5).
 
 ## 1. What it does
 

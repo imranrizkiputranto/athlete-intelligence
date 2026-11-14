@@ -13,7 +13,7 @@ for convenience (L870 to 882).
 - flat-lines: every channel unchanged for at least flatline_min_s
 - HR: values outside hr_min_bpm..hr_max_bpm; missing values
 
-Written by Claude Code (AI), 2026-11-13. See docs/ai-use.md.
+Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

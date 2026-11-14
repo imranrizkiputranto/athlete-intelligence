@@ -11,7 +11,7 @@ Extended (proposed in analysis-output.md, open question 2):
     analyse_run(..., phone_export_dirs=[path...], run_notes={...})
 An hr_files path inside a Sensor Logger export is read as the whole export.
 
-Written by Claude Code (AI), 2026-11-13. See docs/ai-use.md.
+Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

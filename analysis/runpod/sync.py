@@ -13,7 +13,7 @@ exist on both clocks, corrected for linear drift (reported in ppm).
 Output time: t_run_s = seconds from the reference stream's first start jump
 (analysis-output.md section 3). Reference: left pod, else right pod, else phone.
 
-Written by Claude Code (AI), 2026-11-13. See docs/ai-use.md.
+Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

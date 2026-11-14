@@ -2,7 +2,7 @@
 
 FastAPI + MongoDB. Receives run files from the pods over Wi-Fi (`docs/contracts/upload.md`), stores them, runs the Pipeline, keeps RPE, LLM explanations and the upload log for the evaluation (RQ4, RQ5). The dashboard in `../dashboard/` talks to it.
 
-Written by Claude Code (AI) for Imran, 13 Nov 2026; see `docs/ai-use.md`.
+Written by Claude Code (AI) for Imran, 13 Nov 2026.
 
 ## Run it
 

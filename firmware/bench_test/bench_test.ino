@@ -6,7 +6,6 @@
  *           + Adafruit SPI Flash SD Card XTSD 2 GB (ADA6038) + 500 mAh LiPo.
  *           Also builds for an Arduino Nano Every (T1 and T2 only, wiring checks).
  * Author  : written by Claude Code (AI) for Imran Rizki Putranto, 2026-11-04.
- *           See docs/ai-use.md for attribution.
  *
  * Tests (send the character over the Serial Monitor at 115200 baud):
  *   1  T1  I2C scan, IMU identity, 5 s of readings (expect about 9.81 m/s^2 at rest)

@@ -5,7 +5,7 @@ Every number in a finding's text is taken from a metric value, a CI bound, or th
 the LLM later uses. Signs are carried by words ("higher", "lower"), so a number may
 appear as its absolute value. `numbers_in_llm_input()` is the check used in the tests.
 
-Written by Claude Code (AI), 2026-11-13. See docs/ai-use.md.
+Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

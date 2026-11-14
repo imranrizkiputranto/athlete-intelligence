@@ -24,7 +24,7 @@ Security (for the report): plain HTTP on the local network, a shared key in a
 header, no TLS. Fine for a home network test; the cloud version needs HTTPS and
 per-pod keys.
 
-Written by Claude Code (AI), 2026-11-08. See docs/ai-use.md.
+Written by Claude Code (AI), 2026-11-08.
 """
 
 import argparse

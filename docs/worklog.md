@@ -7,7 +7,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 **Built**
 - Repo scaffold (D1), git initialised locally on `main`, no remote, nothing pushed.
 - `firmware/bench_test`: one sketch with a serial menu for T1 (IMU), T2 (SD), T3 (500 Hz logging with dropped-sample count), T4 (battery). All pins in one CONFIG block. Compiles for both boards (below). Not yet run on hardware.
-- `docs/wiring.md`, `docs/test-plan.md` (T1 to T7 with pass criteria), `docs/decisions.md` (D1 to D7), `docs/ai-use.md`, `tools/build.sh`.
+- `docs/wiring.md`, `docs/test-plan.md` (T1 to T7 with pass criteria), `docs/decisions.md` (D1 to D7), `tools/build.sh`.
 
 **Compile results** (arduino-cli 1.5.1 bundled with the Arduino IDE, isolated install, esp32 core 3.3.12, arduino:megaavr 1.8.8, libraries as pinned in `sketch.yaml`)
 
@@ -56,9 +56,9 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 
 ## 2026-11-07 (Claude Code)
 
-- `docs/setup-guide.html`: diagrams and the Stage 1 and Stage 2 wire tables were drawn by JavaScript, so they were missing in viewers that block scripts in local files (Imran saw a page without diagrams). Rendered them once in a browser and embedded the result as static SVG and HTML; the page now has no script. Diagram content unchanged; the generator remains in git history (commit 4fa4d30).
+- `docs/setup-guide.html`: diagrams and the Stage 1 and Stage 2 wire tables were drawn by JavaScript, so they were missing in viewers that block scripts in local files (Imran saw a page without diagrams). Rendered them once in a browser and embedded the result as static SVG and HTML; the page now has no script. Diagram content unchanged; the generator remains in git history (commit bd92fac).
 
-**T1, pod 1, first run** (7 Nov, Imran; firmware `bench_test v0.1`, commit d3090aa) (T, I)
+**T1, pod 1, first run** (7 Nov, Imran; firmware `bench_test v0.1`, commit 8ae5811) (T, I)
 - Set-up: IMU on the STEMMA QT cable (option A); board flat; USB power. This also shows the IDE upgrade and upload worked (Stage 0 effectively passed).
 - I2C scan: 0x36 (Feather MAX17048, expected), 0x6A (IMU), 0x7E (unexplained; check by scanning with the IMU unplugged).
 - WHO_AM_I = 0x6C (LSM6DSOX, correct).
@@ -67,13 +67,13 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Steady magnitude about 10.0 vs 9.81: +2%, inside the ±0.5 m/s² criterion; accelerometer offset and sensitivity calibration to consider before the gait analysis.
 - Fix (firmware `bench_test v0.2`): after configuring the IMU, wait `IMU_SETTLE_MS` = 200 ms and discard `IMU_DISCARD_READINGS` = 10 readings before any test uses data (T1, and T3 when it configures the IMU itself). Working values, not datasheet figures. Compiles with no warnings against Imran's IDE install (esp32 3.3.12, libraries as pinned): Feather 377,156 B flash, 54,348 B RAM; Nano Every 28,888 B, 1,370 B. Next: re-upload, rerun T1 on all 6 faces.
 
-**T2, pod 1** (7 Nov, Imran; firmware `bench_test v0.2`, commit 6afe80b) (T, I)
+**T2, pod 1** (7 Nov, Imran; firmware `bench_test v0.2`, commit 510c396) (T, I)
 - Set-up: SD breakout on the breadboard, wired directly (3V to VIN, GND to GND, SCK, MO to MOSI, MI to MISO, IO7 to CS); SPI at 10 MHz (`SD_SPI_HZ`).
 - Result: mounted; card type SD; size 1844 MB; 4 KB pattern read back with 0 mismatches; write speed 854.1 KB/s over 1 MB in 512-byte blocks; longest single block write 6.57 ms. **T2 PASS.**
 - Meaning: the six Feather header joints used by the SD wiring (3V, GND, SCK, MO, MI, IO7) work, and IO7 works as chip select on the bench (decision D3: bench part confirmed; datasheet strapping table still unread).
 - Headroom: logging needs about 8 KB/s (16-byte records at 500 Hz), so about 100x margin. A 6.57 ms stall is about 3 samples at 500 Hz against a 2048-record (4.1 s) ring buffer. T3 writes 4 KB blocks, whose worst-case stalls may be longer; T3 measures them.
 
-**T1 rerun, pod 1, six faces** (7 to 8 Nov, Imran; firmware `bench_test v0.2`, commit 6afe80b; IMU on STEMMA QT cable) (T)
+**T1 rerun, pod 1, six faces** (7 to 8 Nov, Imran; firmware `bench_test v0.2`, commit 510c396; IMU on STEMMA QT cable) (T)
 
 | Face | Mean ax, ay, az (m/s²) | Magnitude | Mean gyro x, y, z (rad/s) | Result |
 | :--- | :--- | :--- | :--- | :--- |
@@ -89,13 +89,13 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Gyro: all means under 0.009 rad/s (0.5 °/s); z shows a consistent small bias (+0.004 to +0.008 rad/s). Odd single samples (for example 0.184 rad/s on face 4) are hand movement just after placing the board.
 - 0x7E: seen only on the first scan after an upload (also on 7 Nov), absent on the next five scans. Probably not a real device; still unexplained. Check: press Reset then type `1` at once, with and without the IMU plugged in.
 
-**T4, pod 1** (8 Nov, Imran; firmware `bench_test v0.2`, commit 6afe80b) (I)
+**T4, pod 1** (8 Nov, Imran; firmware `bench_test v0.2`, commit 510c396) (I)
 - Set-up: 500 mAh LiPo connected after the dry-fit and polarity check; USB connected (needed for the Serial Monitor), so the readings may include charging.
 - Result: MAX17048 found, IC version register 0x12. Readings: 0.000 V 0.0 % (first read), then 3.991, 3.994, 3.994, 3.995 V at 76.0 %. Sketch plausibility check PASS.
 - The first 0.000 V reading most likely came before the gauge had its first measurement ready (not confirmed from the datasheet); the sketch should wait or discard the first reading, as for the IMU.
 - Multimeter comparison (USB unplugged, pass within 0.05 V): pending.
 
-**Full run `a`: T1, T2, T4, T3, pod 1** (8 Nov, Imran; firmware `bench_test v0.2`, commit 6afe80b; IMU on STEMMA QT, SD wired as T2, battery connected, USB connected) (T, I)
+**Full run `a`: T1, T2, T4, T3, pod 1** (8 Nov, Imran; firmware `bench_test v0.2`, commit 510c396; IMU on STEMMA QT, SD wired as T2, battery connected, USB connected) (T, I)
 - T1 PASS (magnitude 10.029 m/s², flat). T2 PASS (851.1 KB/s, longest 512 B write 8.10 ms). T4 plausibility PASS: first read 0.000 V again, then 4.068, 4.086, 4.121, 4.171 V at 101.1 % (voltage rising within 5 s: charging on USB; a charging voltage, not a resting one).
 - **T3 PASS (60 s at 500 Hz):** 29,999 timer ticks and 29,999 samples captured (the timer stops just before the 30,000th tick); 0 missed ticks, 0 ring overflows, 0 I2C errors; achieved rate 500.000 Hz; interval min and max both 2,000 µs; 0 stale reads; I2C read mean 567 µs, max 659 µs (28 to 33 % of the 2 ms period at 400 kHz); longest SD write (4 KB block) 7.00 ms; ring high-water 256 of 2,048 (one block: the ring never backed up beyond the normal write batch); file header ok, 29,999 records, 0 gaps over 3 ms, 0 non-increasing timestamps. File size about 480 KB per minute (28.8 MB/h).
 - Interpretation: on the bench, the single-core ESP32-C6 samples 6 channels at 500 Hz and writes to the SD chip with no loss and large margin (D5 design holds for 60 s). R1 (at least 95 % of samples) met on the bench.
@@ -126,7 +126,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
   - USB copy against a simulated pod on a pseudo-terminal speaking the same protocol: first transfer of one file deliberately corrupted, refused and not marked synced; the next run re-copied only that file; both saved files byte-identical; a third run found nothing to copy.
 - Not yet tested on hardware: button handling, LED patterns, low-battery stop, Wi-Fi on the ESP32-C6, real USB transfer speed (T7), real Wi-Fi speed (T5).
 
-**T3 10-minute run, pod 1** (8 Nov, Imran; firmware `bench_test v0.3`, commit 9731c57, command `l`; IMU on STEMMA QT, SD wired; battery unplugged, USB power; Serial Monitor at 9600, which does not matter on the C6's USB serial) (T, I)
+**T3 10-minute run, pod 1** (8 Nov, Imran; firmware `bench_test v0.3`, commit eebbdaa, command `l`; IMU on STEMMA QT, SD wired; battery unplugged, USB power; Serial Monitor at 9600, which does not matter on the C6's USB serial) (T, I)
 - **T3 PASS (600 s at 500 Hz):** 299,999 timer ticks and 299,999 samples captured; 0 missed ticks, 0 ring overflows, 0 I2C errors; achieved rate 500.000 Hz; interval min 1,989 µs, max 2,011 µs (±11 µs, 0.55% of the period; the 60 s run showed 2,000 / 2,000); 0 stale reads; I2C read mean 567 µs, max 707 µs; longest SD write (4 KB) 6.92 ms; ring high-water 256 of 2,048 at every 10 s check; file header ok, 299,999 records, 0 gaps over 3 ms, 0 non-increasing.
 - Progress lines every 10 s all show missed = 0 and ring max = 256: no rare SD stall appeared in 10 min. About 4.8 MB written.
 - Interpretation: R1 met on the bench over 10 min; the D5 design (timer, sampler task, ring, 4 KB writes) holds with the ring never more than one block deep. The same sampling core is used in pod_logger.
@@ -228,3 +228,29 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Server: `GET /api/runs` now includes a per-run `summary` (duration, four headline metrics, one downsampled series) for the feed; test added, 12 of 12 pass.
 - Checked in the browser at 1440 and 375 px in dark and light; no horizontal scroll; production build ok. Not yet audited with Lighthouse or axe.
 - Noticed: free-model answers sometimes quote JSON field names ("change_pct null"); a prompt rule could stop that but would change the prompt version used for RQ4 (Imran to decide).
+
+## 2026-11-14 (Claude Code, App thread)
+
+**History rewrite: separate AI-use record removed** (R)
+- Imran, 14 Nov: Dr Boyle said AI use only needs declaring in the report, not in the repository. The separate AI-use record file was removed from every commit on `main` with `git filter-branch --index-filter` (repo never pushed). Checked: the file is in no commit; old and new history differ only by that file (same messages, authors, dates and all other content). All 16 commit IDs changed; old to new below. Old IDs cited in this worklog, `docs/setup-guide.html` and `docs/contracts/analysis-output.md` were updated to the new IDs.
+- References to the record were removed from 32 files (source headers, contracts, READMEs, setup guide); "Written by Claude Code (AI)" header lines were kept. Tests after the change: server 12 of 12, pipeline 29 of 29, Python files compile; firmware changes are comment-only.
+- Backup: branch `backup/pre-history-rewrite` (old history, still contains the file; delete once Imran is satisfied and never push it). The uncommitted AI-use rows from the App and Pipeline threads were saved outside the repo before cleaning the tree.
+
+| Old | New | Commit |
+| :--- | :--- | :--- |
+| d4a8239 | e1f7816 | Scaffold repo and add bench test sketch (T1 to T4) |
+| 5e1e8c5 | 300551e | Add bench setup guide and verified pin labels |
+| 4fa4d30 | bd92fac | Add battery datasheet findings to setup guide and worklog |
+| d3090aa | 8ae5811 | Embed setup guide diagrams as static SVG |
+| 6afe80b | 510c396 | bench_test v0.2: let the IMU settle before measuring |
+| 663b796 | 0ee955c | Worklog: T2 pass on pod 1 (SD chip) |
+| 9de891e | 635bcd1 | Worklog: T1 pass on all six faces (pod 1) |
+| 9731c57 | eebbdaa | bench_test v0.3: add 10-minute T3 command; log full-run results |
+| 831bc50 | d69b45c | Worklog: enclosure dimensions from Adafruit board files |
+| b94de40 | 5936849 | Add run logger, USB copy, Wi-Fi receiver and decoder; T3 10-min pass |
+| 49e36c5 | 489943f | Add upload contract, FastAPI server and React dashboard (App thread) |
+| a06d4f8 | a91c110 | Pod data file contract draft v0.1 (binary on the pod approved); pod1 = right, pod2 = left |
+| 21d1b2f | 2844186 | Number check: also match numbers inside JSON text fields |
+| 7634111 | 448be4e | Redesign dashboard as a dark-first project site with run assistant |
+| f156d66 | 552ff15 | Pipeline 0.2.1: readers, quality, sync, segments, cadence and HR metrics, findings |
+| 4bbf2bc | d63cc13 | Restyle dashboard with a sporty theme, training feed and run tabs |

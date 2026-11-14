@@ -10,7 +10,7 @@
 
 This file defines exactly what the Pipeline writes for one run. The dashboard reads it, and the LLM narrates part of it. **The LLM may only state numbers that appear in the `llm_input` block (section 5).** If the Pipeline and this document disagree, that is a bug in one of them: fix it, don't work around it.
 
-Written by Claude Code (AI) for Imran; see `docs/ai-use.md`.
+Written by Claude Code (AI) for Imran.
 
 ---
 
@@ -90,7 +90,7 @@ Written by Claude Code (AI) for Imran; see `docs/ai-use.md`.
 | Field | Example |
 | :--- | :--- |
 | `pipeline_version` | `"runpod 0.1.0"` |
-| `git_commit` | `"b94de40"`, with `git_dirty: true/false` |
+| `git_commit` | `"5936849"`, with `git_dirty: true/false` |
 | `config_file`, `config_sha256` | `"analysis/config/pipeline.toml"`, `"3f2a..."` |
 | `generated_utc` | `"2026-11-14T10:02:11Z"` |
 | `inputs` | List of `{file, bytes, sha256, crc32 (pod files only)}` |

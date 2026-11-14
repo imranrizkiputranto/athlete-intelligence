@@ -5,7 +5,7 @@
  * Hardware: Adafruit ESP32-C6 Feather + LSM6DSOX IMU (STEMMA QT) + SPI Flash SD (XTSD 2 GB)
  *           + 500 mAh LiPo. Wiring as docs/wiring.md (SD chip select on IO7).
  * Author  : written by Claude Code (AI) for Imran Rizki Putranto, 2026-11-08.
- *           See docs/ai-use.md. Sampling core reused from firmware/bench_test (T3).
+ *           Sampling core reused from firmware/bench_test (T3).
  *
  * What it does
  *   - Boot button, short press: start a run / stop the run.

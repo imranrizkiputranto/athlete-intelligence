@@ -10,7 +10,7 @@
 
 This file says how a pod sends a run file to the server over Wi-Fi, what the server replies, and what the server logs for the evaluation (RQ5). It formalises the protocol the firmware already uses with `tools/pod_receiver.py` (decision D9), so **the firmware needs no code change**: only `RECEIVER_URL` in `secrets.h` points at the server instead of the receiver script.
 
-Written by Claude Code (AI) for Imran; see `docs/ai-use.md`.
+Written by Claude Code (AI) for Imran.
 
 ---
 

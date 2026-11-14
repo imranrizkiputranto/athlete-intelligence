@@ -10,7 +10,7 @@ Works on any movement source (thigh phone or foot pod), so it serves segmentatio
 and the cadence metric before per-step gait events (stage 5) exist. Pilot run 1 found
 the same cadence from this method and from stride detection (about 171 steps/min).
 
-Written by Claude Code (AI), 2026-11-13. See docs/ai-use.md.
+Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

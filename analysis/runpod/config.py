@@ -1,6 +1,6 @@
 """Load the pipeline configuration (analysis/config/pipeline.toml) and its hash.
 
-Written by Claude Code (AI), 2026-11-13. See docs/ai-use.md.
+Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

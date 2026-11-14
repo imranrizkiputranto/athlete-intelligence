@@ -10,7 +10,7 @@
 
 This file says exactly what one pod writes for one run, and what the Pipeline receives after decoding. If the firmware and this document disagree, that is a bug in one of them: fix it, do not work around it. Any change goes through the change process at the end.
 
-Written by Claude Code (AI) for Imran; see `docs/ai-use.md`.
+Written by Claude Code (AI) for Imran.
 
 ---
 

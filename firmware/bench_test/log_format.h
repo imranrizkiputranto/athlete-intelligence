@@ -4,7 +4,7 @@
 // The Python decoder in analysis/ must mirror this exactly; bump `version`
 // if anything here changes.
 //
-// Written by Claude Code (AI), 2026-11-04. See docs/ai-use.md.
+// Written by Claude Code (AI), 2026-11-04.
 
 #pragma once
 #include <stdint.h>

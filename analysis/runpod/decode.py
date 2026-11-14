@@ -17,7 +17,7 @@ Command line (from the analysis/ folder):
   python3 -m runpod.decode RUN0001.BIN --csv run1.csv
   python3 -m runpod.decode RUN0001.BIN --parquet run1.parquet
 
-Written by Claude Code (AI), 2026-11-08. See docs/ai-use.md.
+Written by Claude Code (AI), 2026-11-08.
 """
 
 from __future__ import annotations

@@ -92,7 +92,7 @@ Raw sensor files and personal health data are not committed (`.gitignore`). Secr
 
 ## AI use
 
-Parts of this repository were written with Claude Code; see `docs/ai-use.md`.
+Parts of this repository were written with Claude Code. AI use is declared in the project report.
 
 ## Licence
 
