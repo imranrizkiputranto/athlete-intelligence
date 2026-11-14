@@ -2,7 +2,15 @@
 
 Code and documentation for a term project in DESE71003 Sensing and Internet of Things (MSc Cleantech Innovation, Imperial College London, 2026-27).
 
-Two foot-mounted IMU pods (left and right) record running gait at 500 Hz. Their data is combined with run heart rate, overnight recovery (resting heart rate, HRV, sleep), weather and air quality, and a post-session effort rating, to measure within-run fatigue and form and to recommend the next session with reasons.
+Two foot-mounted IMU pods (left and right) record running gait at 500 Hz. With run heart rate (COROS strap via Sensor Logger) and a post-session effort rating, the system records each run, measures within-run fatigue, and explains the results in plain language with every number checked. Scope v0.4 (13 Nov): record, process, explain. The five research questions:
+
+| RQ | Question |
+| :--- | :--- |
+| RQ1 | Can a low-cost foot pod measure cadence and ground contact time accurately enough for running analysis? |
+| RQ2 | Within a run, do contact time and left vs right asymmetry rise towards the end, and do they move with heart-rate drift? |
+| RQ3 | Do the objective fatigue markers agree with how hard the runner rated the session (RPE × minutes)? |
+| RQ4 | Can an LLM explain the computed metrics accurately and usefully? |
+| RQ5 | Does the system collect, transfer and store the data reliably and automatically? |
 
 **Status (14 Nov 2026):**
 
