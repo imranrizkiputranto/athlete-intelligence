@@ -66,17 +66,17 @@ All the streams are read into one internal form: a time column in seconds on the
 2. **HR has no jump marker of its own.** The strap is too slow (about 1 Hz) to show jumps, so HR is timed through the phone, and the phone must record its accelerometer on every run. **Decided (Imran, 13 Nov):** the App uploads the whole Sensor Logger export. Bluetooth delivery latency is unknown, so I'll state it as a limitation.
 2a. **A missing end marker is handled, not assumed away.** (Both phone runs turned out to have end markers, confirmed in the raw data on 13 Nov; see the worklog.) With one marker, the pipeline aligns streams at the start, reports drift as `not_computed` (caveat `marker_missing_end`), and records the drift a pod clock could build up over the run as a stated limitation. Phone-only runs need no drift correction, because phone motion and HR share the phone clock.
 3. **No independent reference for contact time** since the 10 Nov "no slow-motion video" decision. RQ1 v0.4 still names 240 fps video. This doesn't block the pipeline.
-4. **Asymmetry index and HR-drift definitions** need sources before the report uses them.
+4. **Asymmetry index and HR-drift definitions:** sourced 14 Nov (section 9); the drift slope remains our own measure (caveat `drift_measure_ours`).
 5. **Pod open questions 3 and 5** (`pod-data-file.md`): Parquet is fine; rotation into a foot frame and calibration belong in the Pipeline.
 6. **Privacy:** the output JSON holds per-minute HR. It stays out of the public repo unless Imran decides otherwise, and the App sends only the `llm_input` block to the LLM (contract section 5).
 
 ## 6. Remaining work (14 Nov 2026)
 
-Pipeline 0.2.1 runs end to end on phone data (stages 1 to 4, 6 for cadence and HR, 7). Still to do, most important first.
+Pipeline 0.4.1 runs end to end on phone data; stages 5 and 6 for pods are tested on synthetic data only. Still to do, most important first.
 
 **Before pod data arrives (about 17 to 18 Nov)**
 
-1. **Stage 5, gait events:** **built 14 Nov (pipeline 0.3.0)** after reading Falbriard 2018 in full (section 7): contact time, stride and swing time per foot, early vs late, provisional asymmetry; tested on synthetic pod data only. Foot-strike angle still to do (needs Falbriard 2020 read in full).
+1. **Stage 5, gait events:** **built 14 Nov (pipeline 0.3.0)** after reading Falbriard 2018 in full (section 7): contact time, stride and swing time per foot, early vs late, asymmetry (sourced 0.4.1, section 9); tested on synthetic pod data only. Foot-strike and pre-activation angles built in 0.4.0 (section 8).
 2. **Foot frame and calibration:** **built 14 Nov** as the paper's functional calibration (section 7); the gyro bias and accelerometer offsets are not yet corrected (`pod-data-file.md` open question 5).
 3. **Pod assumptions to check on the first real pod run:** the jump-landing threshold for a foot sensor (`sync.landing_min_ms2_pod`, placeholder); whether a foot in a jump reads near free fall like the thigh; the one-cycle-per-stride cadence rule for foot pods; pod-to-phone and left-to-right alignment; the pod footer counters (samples lost, battery) for RQ5, which need Firmware's decoder to read format v3.
 
