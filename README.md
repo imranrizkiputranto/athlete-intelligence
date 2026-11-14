@@ -4,20 +4,95 @@ Code and documentation for a term project in DESE71003 Sensing and Internet of T
 
 Two foot-mounted IMU pods (left and right) record running gait at 500 Hz. Their data is combined with run heart rate, overnight recovery (resting heart rate, HRV, sleep), weather and air quality, and a post-session effort rating, to measure within-run fatigue and form and to recommend the next session with reasons.
 
-**Status (8 Nov 2026):** pod 1 passes bench tests T1 to T4 and 60 s of 500 Hz logging with no lost samples. Run logger, USB copy and Wi-Fi upload written and tested off-board; not yet run on the pod. See `docs/worklog.md`.
+**Status (14 Nov 2026):**
+
+- **Pods:** pod 1 passes bench tests T1 to T4 and 10 min of 500 Hz logging with no lost samples. Run logger, USB copy and Wi-Fi upload written and tested off-board; not yet run on the pod.
+- **Pipeline** (`analysis/`, version 0.4.1): stages 1 to 7 built. Tested end to end on two phone runs (Sensor Logger, 22 and 27 Oct); gait events and foot angles tested on synthetic pod data only.
+- **Server and dashboard:** local API, storage, the Pipeline call, LLM explanations with a number check, and an evaluation page with CSV exports. Both phone runs imported through it; no real pod upload yet.
+
+Day-by-day detail in `docs/worklog.md`, decisions in `docs/decisions.md`.
+
+## How it fits together
+
+```
+pods (500 Hz IMU, SD)  --HTTP PUT + CRC-32-->  server (FastAPI, MongoDB, files on disk)
+phone (Sensor Logger: HR strap + phone IMU) --zip upload on the dashboard-->  server
+server  --analyse_run()-->  Pipeline (analysis/runpod)  -->  one analysis JSON per run
+dashboard (React)  <--/api-->  server  --llm_input only-->  OpenRouter (free model)
+```
+
+Each link has a written contract in `docs/contracts/`: `pod-data-file.md` (pod binary format), `upload.md` (pod to server) and `analysis-output.md` (Pipeline to server, dashboard and LLM).
 
 ## Repository layout
 
 | Folder | Contents |
 | :--- | :--- |
 | `firmware/` | Pod firmware (Arduino C++, ESP32-C6). `bench_test/` (tests T1 to T4), `pod_logger/` (run logger with USB copy and Wi-Fi upload) |
-| `analysis/` | Python. `runpod/decode.py` turns a run file into a table; alignment, gait events, readiness and coach rules to follow |
+| `analysis/` | The Pipeline (Python): readers, quality checks, sync, segments, gait events, metrics, findings and the LLM input. See `analysis/README.md` |
 | `server/` | FastAPI API and MongoDB (local, Docker): pod uploads, runs, RPE, LLM explanations, evaluation log. See `server/README.md` |
-| `dashboard/` | React + Vite + TypeScript dashboard: runs, metrics, charts, RPE, explanations |
+| `dashboard/` | React + Vite + TypeScript site: overview, training feed, run pages (findings, charts, Ask, effort, data), evaluation (RQ3 to RQ5 with CSV exports), system log |
 | `cloud/` | Online hosting notes (option A or B; not started) |
-| `docs/` | Wiring, test plan, decisions, worklog, AI-use record; `contracts/` (pod data file, upload, analysis output) |
+| `docs/` | Wiring, test plan, analysis design, decisions, worklog; `contracts/` (pod data file, upload, analysis output) |
 | `data/` | Local data only; git-ignored except its README |
 | `tools/` | `build.sh` (compile/upload), `pod_usb_copy.py` (copy runs by cable), `pod_receiver.py` (receive runs over Wi-Fi) |
+
+## Run the system locally
+
+Tested on macOS with Docker (OrbStack), [uv](https://docs.astral.sh/uv/) 0.8, Python 3.11 or later and Node 22. Everything runs on one laptop; nothing is hosted online.
+
+1. **Database** (MongoDB 7, bound to 127.0.0.1 only):
+
+   ```bash
+   cd server && docker compose up -d
+   ```
+
+2. **Settings:** copy `server/.env.example` to `server/.env`. Set `POD_KEYS` (one key per pod, the same as `POD_API_KEY` in each pod's `secrets.h`). For explanations, add an `OPENROUTER_API_KEY`; without one, everything else works and questions on the Ask tab return a "not configured" message. `server/.env` is git-ignored.
+
+3. **API server** (installs its Python dependencies, including the Pipeline's, on first run):
+
+   ```bash
+   cd server && uv sync && uv run uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
+   ```
+
+   Health check `http://localhost:8080/`, all endpoints `http://localhost:8080/docs`.
+
+4. **Dashboard** (in a second terminal):
+
+   ```bash
+   cd dashboard && npm install && npm run dev
+   ```
+
+   Open `http://localhost:5173`. Vite forwards `/api` to the server on port 8080.
+
+**Adding a run by hand** (phone-only session): Training, then New session; on the run's Effort tab enter the run notes (session type, surface, treadmill speed schedule) and RPE; on the Data tab upload the Sensor Logger export zip (up to 200 MB). The Pipeline runs in the background and the run page fills in when it finishes, usually within about 10 s.
+
+**Pod runs** arrive by themselves: with `RECEIVER_URL` in the pod's `secrets.h` set to `http://<laptop IP>:8080`, holding the pod's Boot button for 3 s uploads its new runs. Files from both pods starting within 10 min of each other are grouped into one run. Details in `server/README.md` and `docs/contracts/upload.md`.
+
+## Reproduce the analysis without the server
+
+The Pipeline also runs on its own, from a Sensor Logger export (folder or zip) or a run folder:
+
+```bash
+cd analysis
+python3 -m pip install -r requirements.txt
+python3 -m runpod run "<export folder or .zip>" --rpe 6 --notes my_run_notes.json
+python3 -m runpod compare        # one row per analysed run (RQ3 table)
+```
+
+Copy the run notes from the template `config/run_notes.example.json` (session type, surface, treadmill speed schedule); without notes, the Pipeline splits the run at stops and compares early and late by cadence.
+
+Outputs go to `data/processed/` (git-ignored): `runs/<run_id>/<run_id>.analysis.json` and `summary/runs_summary.csv`. Every threshold is in `analysis/config/pipeline.toml`, and its SHA-256 is written into each output, so a result can be traced to the exact settings. The evaluation tables used in the report download from the dashboard's Evaluation page (`/api/eval/tables/<name>.csv`).
+
+## Tests
+
+| Part | Command | Needs |
+| :--- | :--- | :--- |
+| Pipeline | `cd analysis && python3 -m pytest tests -q` | Nothing; tests on the real phone runs run only if `RUNPOD_RAW` points to the raw exports |
+| Server | `cd server && uv run pytest` | MongoDB running (uses a throwaway `runpod_test` database) |
+| Dashboard | `cd dashboard && npm run typecheck` | Nothing |
+| Firmware | Bench tests T1 to T4 on the board, below | A pod |
+
+The server tests use `server/fixtures/example-analysis.json`, an invented example in the contract's shape, so they never need real data.
 
 ## Hardware (per pod)
 
@@ -88,7 +163,10 @@ Prints the header and a summary (samples, duration, rate, gaps, percentage kept)
 
 ## Data and privacy
 
-Raw sensor files and personal health data are not committed (`.gitignore`). Secrets (Wi-Fi, API keys) go in an untracked `secrets.h` copied from `firmware/secrets.h.example`.
+Raw sensor files and personal health data are not committed (`.gitignore`). Secrets (Wi-Fi, API keys) go in an untracked `secrets.h` copied from `firmware/secrets.h.example`, and server keys in the untracked `server/.env`.
+
+- **What leaves the laptop:** only the `llm_input` block of an analysis, when someone presses a question on the Ask tab. It holds the Pipeline's findings, the metrics behind them and the caveats: no raw samples, time series, device IDs or times beyond the date. It goes to OpenRouter and the free model's host, which may log it.
+- **Published data:** none so far. Whether a subset of the runs is published with the report is Imran's decision; if so, it will be listed in `docs/worklog.md` and stripped of anything personal the report does not need (`data/README.md`).
 
 ## AI use
 
