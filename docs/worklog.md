@@ -234,7 +234,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 **History rewrite: separate AI-use record removed** (R)
 - Imran, 14 Nov: Dr Boyle said AI use only needs declaring in the report, not in the repository. The separate AI-use record file was removed from every commit on `main` with `git filter-branch --index-filter` (repo never pushed). Checked: the file is in no commit; old and new history differ only by that file (same messages, authors, dates and all other content). All 16 commit IDs changed; old to new below. Old IDs cited in this worklog, `docs/setup-guide.html` and `docs/contracts/analysis-output.md` were updated to the new IDs.
 - References to the record were removed from 32 files (source headers, contracts, READMEs, setup guide); "Written by Claude Code (AI)" header lines were kept. Tests after the change: server 12 of 12, pipeline 29 of 29, Python files compile; firmware changes are comment-only.
-- Backup: branch `backup/pre-history-rewrite` (old history, still contains the file; delete once Imran is satisfied and never push it). The uncommitted AI-use rows from the App and Pipeline threads were saved outside the repo before cleaning the tree.
+- Backup: branch `backup/pre-history-rewrite` kept the old history until Imran asked for it to be deleted (14 Nov); it was deleted, the reflog expired and unreachable objects pruned, so the old history no longer exists anywhere in the repo. The uncommitted AI-use rows from the App and Pipeline threads were saved outside the repo before cleaning the tree.
 
 | Old | New | Commit |
 | :--- | :--- | :--- |
