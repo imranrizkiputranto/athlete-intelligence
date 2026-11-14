@@ -88,6 +88,32 @@ Pipeline 0.4.1 runs end to end on phone data; stages 5 and 6 for pods are tested
 7. **Small items:** run-notes template (`analysis/config/run_notes.example.json`) and processing time (`provenance.processing_s`) **built 14 Nov**; `analysis-output.md` v0.1 treated as in force as built (Imran, 14 Nov); no separate approval step.
 
 
+**Checklist for when the pod is ready (agreed with Imran, 14 Nov 2026)**
+
+First real pod run (two pods, phone and HR strap, jumps at both ends):
+- [ ] Calibration: the standing spell is found and the foot frame looks right on real data.
+- [ ] Gyro bias and accelerometer offsets: decide whether to correct them (`pod-data-file.md` open question 5).
+- [ ] Jump marker: set `sync.landing_min_ms2_pod` from real landings; check that a foot in a jump reads near free fall like the thigh.
+- [ ] Cadence rule for foot pods (one cycle per stride, doubled) gives the same cadence as the phone.
+- [ ] Alignment: pod to phone and left to right after sync and drift correction.
+- [ ] Gait events, contact time and foot angles look plausible on real steps (so far tested on synthetic pods only).
+- [ ] Pod footer counters (samples lost, battery) reported for RQ5; needs Firmware's decoder to read format v3.
+
+A dedicated run for RQ2:
+- [ ] 30 to 40 min at one treadmill speed, both pods plus HR, jumps at both ends, so the contact time vs HR cross-correlation has at least 15 usable minutes.
+
+Report and other threads:
+- [ ] Report figures for the across-run comparison (RQ3); the table already exists (`python -m runpod compare`).
+- [ ] App thread: display text for caveat `drift_measure_ours`.
+
+Optional, only if Imran decides:
+- [ ] JCA foot-angle method (section 8).
+- [ ] Cardiac cost, HR / speed per segment (section 9).
+- [ ] An independent reference for contact time (RQ1 v0.4 still names 240 fps video).
+
+Housekeeping:
+- [ ] Delete the stale output folder `data/processed/runs/2026-10-27_0653_threshold-run-2x15` (Imran).
+
 ## 7. Stage 5 method: gait events (from Falbriard et al. 2018, read in full 14 Nov 2026)
 
 Source: Falbriard M, Meyer F, Mariani B, Millet GP, Aminian K (2018) "Accurate Estimation of Running Temporal Parameters Using Foot-Worn Inertial Sensors", *Front. Physiol.* 9:610, doi:10.3389/fphys.2018.00610. Full text read from the PDF in `Project/papers/` (text pp.1 to 10, Figures 2 and 4 viewed). Page numbers are the journal's.
