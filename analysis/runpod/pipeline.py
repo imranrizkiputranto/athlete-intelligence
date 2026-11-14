@@ -21,6 +21,7 @@ import platform
 import re
 import subprocess
 import tempfile
+import time
 import zlib
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +34,7 @@ from .config import REPO_ROOT, Config, load_config
 from .cadence import cadence_series, running_mask
 from .findings import build_findings, build_llm_input
 from .gait import detect_steps, find_static
+from .relationships import contact_vs_hr
 from .metrics import compute_metrics
 from .quality import check_stream
 from .segments import segment_run
@@ -125,9 +127,12 @@ def analyse_run(pod_files: list[dict] | None = None, hr_files: list[dict] | None
     hr_files may be a Sensor Logger export folder, a file inside one, a zipped export
     (as the server stores dashboard uploads), or a lone HR CSV. Zips are unpacked into a
     temporary folder that is removed when the analysis is done."""
+    t0 = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="runpod_") as tmp:
-        return _analyse_run(Path(tmp), pod_files, hr_files, phone_export_dirs=phone_export_dirs,
+        out = _analyse_run(Path(tmp), pod_files, hr_files, phone_export_dirs=phone_export_dirs,
                             run_notes=run_notes, run_id=run_id, label=label, config=config)
+    out["provenance"]["processing_s"] = round(time.perf_counter() - t0, 2)
+    return out
 
 
 def _analyse_run(_tmp: Path, pod_files: list[dict] | None = None, hr_files: list[dict] | None = None, *,
@@ -288,9 +293,7 @@ def _analyse_run(_tmp: Path, pod_files: list[dict] | None = None, hr_files: list
         "segments": seg.get("segments", []),
         "segmentation": {k: v for k, v in seg.items() if k != "segments"},
         "metrics": metrics_list,
-        "relationships": [{"id": "xcorr.contact_time_vs_hr", "status": "not_computed",
-                           "reason": "contact time needs a foot pod" if move is not None and not move.is_foot_mounted
-                           else "stage 5 (gait events) not built yet"}],
+        "relationships": [contact_vs_hr(steps, hr_df, seg, cfg)],
         "session_impact": {"rpe": rpe, "duration_min": duration_min, "session_load_au": load, "metric_ids": impact_ids},
         "findings": findings,
         "llm_input": llm_input,

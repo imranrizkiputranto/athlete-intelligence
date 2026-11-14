@@ -67,7 +67,18 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--run-id")
     r.add_argument("--config", type=Path)
     r.add_argument("--out", type=Path, help="output folder (default from config: data/processed/runs)")
+    c = sub.add_parser("compare", help="one row per analysed run (RQ3 summary)")
+    c.add_argument("folder", type=Path, nargs="?")
+    c.add_argument("--out", type=Path)
     args = ap.parse_args(argv)
+    if args.cmd == "compare":
+        from .compare import summarise, write
+        folder = args.folder or (REPO_ROOT / load_config()["output"]["out_dir"])
+        df = summarise(folder)
+        csv, md = write(df, args.out or (REPO_ROOT / "data" / "processed" / "summary"))
+        print(md.read_text())
+        print(f"wrote {csv} and {md}")
+        return
 
     cfg = load_config(args.config)
     notes = json.loads(args.notes.read_text()) if args.notes else {}

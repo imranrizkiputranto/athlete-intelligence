@@ -29,6 +29,7 @@ CAVEAT_TEXT = {
     "no_independent_reference": "Contact time has not been checked against an independent reference for this runner.",
     "outside_validated_speed": "The matched speed is outside the 10 to 20 km/h range the contact-time method was validated for.",
     "single_pod": "Only one foot pod was worn, so left vs right asymmetry was not measured.",
+    "msdi_method": "Foot angles use a simpler method that assumes the foot is flat mid-stance; it read about 4 degrees high at landing in its validation and is less reliable for forefoot strikers.",
 }
 
 _NUM = re.compile(r"-?\d+(?:\.\d+)?")

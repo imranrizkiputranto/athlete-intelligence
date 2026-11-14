@@ -186,10 +186,6 @@ def compute_metrics(seg: dict, cad: pd.DataFrame, hr: pd.DataFrame | None, *, fo
             out.append(metric("contact_time_asymmetry.whole.both", "Left vs right contact-time asymmetry", None, "%",
                               None, status="not_valid", caveats=["single_pod"], method="needs both feet",
                               reason="only one foot pod in this run"))
-    if foot_mounted:
-        out.append(metric("foot_strike_angle_deg.whole.both", "Foot-strike angle", None, "deg", None,
-                          status="not_computed", method="not built yet",
-                          reason="needs Falbriard 2020 read in full before implementing"))
     if not foot_mounted:
         for mid, label in (("contact_time_ms.whole.both", "Ground contact time"),
                            ("contact_time_asymmetry.whole.both", "Left vs right contact-time asymmetry"),
@@ -262,6 +258,18 @@ def compute_gait_metrics(out: list[dict], seg: dict, steps: dict[str, pd.DataFra
         out.append(metric(f"swing_time_ms.whole.{side}", f"Swing time, whole run ({side} foot)",
                           v.swing_ms.median(), "ms", int(v.swing_ms.notna().sum()), caveats=["ct_known_bias"],
                           method=method))
+        ang_cav = ["msdi_method"]
+        lo20, hi20 = cfg["gait"]["angle_validated_speed_kmh"]
+        if win.get("matched_by") == "speed" and not (lo20 <= win["matched_value"] <= hi20):
+            ang_cav.append("outside_validated_speed")
+        ang_method = ("median over valid steps; pitch angle by modified strap-down integration (MSDI), "
+                      "Falbriard et al. 2020 (Front. Bioeng. Biotechnol. 8:65), sagittal-plane simplification")
+        out.append(metric(f"foot_strike_angle_deg.whole.{side}", f"Foot-strike angle at initial contact ({side} foot)",
+                          v.strike_deg.median() if v.strike_deg.notna().any() else None, "deg",
+                          int(v.strike_deg.notna().sum()), caveats=ang_cav, method=ang_method))
+        out.append(metric(f"preactivation_angle_deg.whole.{side}", f"Foot pitch just before landing ({side} foot)",
+                          v.preact_deg.median() if v.preact_deg.notna().any() else None, "deg",
+                          int(v.preact_deg.notna().sum()), caveats=ang_cav, method=ang_method))
         for s_ in seg["segments"]:
             if s_["kind"] in ("marker", "stop"):
                 continue

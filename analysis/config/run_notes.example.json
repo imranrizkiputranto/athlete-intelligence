@@ -1,0 +1,13 @@
+{
+  "session_type": "threshold 2x15",
+  "surface": "treadmill",
+  "rpe": 6,
+  "phone_position": "thigh pocket (compression tights)",
+  "speed_schedule": [
+    {"from_min": 0.0, "to_min": 7.5, "speed_kmh": 7.2, "incline_pct": 0, "label": "warm-up"},
+    {"from_min": 7.5, "to_min": 22.5, "speed_kmh": 10.9, "incline_pct": 0, "label": "rep 1"},
+    {"from_min": 22.5, "to_min": 25.5, "speed_kmh": 7.2, "incline_pct": 0, "label": "recovery jog"},
+    {"from_min": 25.5, "to_min": 40.5, "speed_kmh": 10.9, "incline_pct": 0, "label": "rep 2"}
+  ],
+  "notes": "Times are minutes from the start of running (not of the recording). Labels with warm, recov or cool set the segment kind; others are steady."
+}

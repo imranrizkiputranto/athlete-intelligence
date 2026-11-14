@@ -126,6 +126,12 @@ static_acc_tol_ms2 = 0.5
 contact_ms = [100, 450]
 stride_s = [0.5, 1.5]
 validated_speed_kmh = [10.0, 20.0]   # treadmill range of the validation (p.5)
+angle_validated_speed_kmh = [8.0, 16.0]  # foot angles: Falbriard 2020 tested 8, 12, 16 km/h (p.2)
+
+[relationships]
+# RQ2 lagged cross-correlation, contact time vs HR (runpod/relationships.py)
+max_lag_min = 5
+min_minutes = 15                 # usable minutes in one steady segment (after settle)
 
 [findings]
 max_findings = 8

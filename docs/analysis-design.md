@@ -82,10 +82,10 @@ Pipeline 0.2.1 runs end to end on phone data (stages 1 to 4, 6 for cadence and H
 
 **For the report (any time)**
 
-4. **Contact time vs HR lagged cross-correlation** (RQ2), once stage 5 exists.
-5. **Across-run script** (RQ3): late-vs-early changes against session RPE × minutes over the data window, plus report figures generated from the analysis JSON files.
+4. **Contact time vs HR lagged cross-correlation** (RQ2): **built 14 Nov** (`relationships.py`); needs a pod run with at least 15 usable steady minutes in one segment.
+5. **Across-run script** (RQ3): **table built 14 Nov** (`python -m runpod compare`, CSV and Markdown); report figures still to do.
 6. **Sources read in full** for the asymmetry index formula and the HR drift definition (both flagged `definition_unsourced` until then).
-7. **Small items:** a run-notes template; the Pipeline's own processing time in each output (RQ5); Imran's approval of `analysis-output.md` (still draft v0.1).
+7. **Small items:** run-notes template (`analysis/config/run_notes.example.json`) and processing time (`provenance.processing_s`) **built 14 Nov**; Imran's approval of `analysis-output.md` (still draft v0.1) outstanding.
 
 
 ## 7. Stage 5 method: gait events (from Falbriard et al. 2018, read in full 14 Nov 2026)
@@ -120,4 +120,23 @@ Source: Falbriard M, Meyer F, Mariani B, Millet GP, Aminian K (2018) "Accurate E
 - Validated range: 10 to 20 km/h on a level treadmill. Steps outside it (e.g. our 7.2 km/h warm-up) get the caveat `outside_validated_speed`.
 - Plausibility: contact time 100 to 450 ms and stride 0.5 to 1.5 s kept; others flagged (thresholds in config; the paper's reference CT ranged 132 to 354 ms, p.5).
 - One pod gives CT, stride time and swing time; flight time and step time need both feet (Eqs 2 and 4).
-- Not from this paper: asymmetry index (still unsourced), foot-strike angle (Falbriard 2020 not yet read in full this session).
+- Not from this paper: asymmetry index (still unsourced); foot-strike angle (section 8).
+
+## 8. Foot pitch angle (from Falbriard et al. 2020, read in full 14 Nov 2026)
+
+Source: Falbriard M, Meyer F, Mariani B, Millet GP, Aminian K (2020) "Drift-Free Foot Orientation Estimation in Running Using Wearable IMU", *Front. Bioeng. Biotechnol.* 8:65, doi:10.3389/fbioe.2020.00065. Full text read from the PDF in `Project/papers/` (pp.1 to 10).
+
+| Claim used | Where | Supporting text (short) |
+| :--- | :--- | :--- |
+| Same IMU set-up as their 2018 study (dorsum, 500 Hz, ±16 g, ±2000 °/s); 26 runners; level treadmill at 8, 12 and 16 km/h; reference: optical motion capture at 100 Hz | p.2, p.5 | "ran for 45 s at 8, 12, and 16 km/h" |
+| Same functional calibration as 2018 (standing period for the vertical, PCA for the mediolateral axis) | p.2 | "as described by Falbriard et al. (2018)" |
+| MinRot = time in stance when the norm of the foot angular velocity is minimum | pp.2 to 3 | "the norm of the foot angular velocity is minimum" |
+| MSDI: assume the rearfoot flat (aligned with the room frame) at MinRot; integrate forwards and backwards between MinRots and blend them with weights linear in time (Eqs 1 to 5) | p.3 | "awarding higher weight to the estimation originating from the closest MinRot" |
+| MSDI assumes a rearfoot strike; the JCA method (two-segment foot model, forefoot-flat assumption, optimised joint centre) removes the remaining drift | pp.3 to 4 | "it supposes that a rearfoot strike is used" |
+| Pitch positive when the forefoot is higher than the rearfoot; foot-strike angle = pitch at IC (mean over ±2 samples); pre-activation angle = last local maximum of pitch before IC | p.5 | "the foot strike angle"; "pre-activation pitch angle" |
+| Accuracy with IMU-detected events (Table 1, inter-trial median bias / precision): MSDI at IC 3.7° / 2.1°; JCA at IC 0.9° / 2.4°; MSDI at pre-activation 5.0° / 1.2°; JCA at pre-activation 2.0° / 1.6° | p.8 Table 1 | Table 1 rows |
+| The authors conclude JCA gives an acceptable pitch angle for strike classification, but "such a conclusion does not hold for the MSDI method" | p.9 | quoted |
+| MSDI biases may not extrapolate to other runners or styles, larger biases expected for forefoot strikers; level treadmill only, not uphill or downhill | p.7, p.9 | "we would certainly expect more significant biases in the case of forefoot strikers" |
+
+**Our implementation (decisions, mine):** MSDI only, simplified to the sagittal plane (integrating the pitch rate as a planar angle rather than 3D quaternions); MinRot = the 2018 mid-stance point (minimum angular-velocity norm in 30 to 45% of the cycle). Outputs per foot: foot-strike angle at IC and pre-activation angle, with caveat `msdi_method`, and `outside_validated_speed` outside 8 to 16 km/h. No strike-type classification (the paper advises against it for MSDI). JCA not built: it needs 3D orientation and a joint-centre optimisation that we cannot validate without a reference. Unit test: a known 20° sinusoidal pitch with a 3 °/s gyro bias is recovered within 0.5°.
+

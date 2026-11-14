@@ -84,3 +84,8 @@ def test_two_pods_end_to_end_contact_time_rises(tmp_path, cfg):
     from runpod.findings import unmatched_numbers
     assert unmatched_numbers(out["llm_input"]) == []
     assert "contact_time_ms_left" in out["figures"] and "contact_time_ms_right" in out["figures"]
+    assert M["foot_strike_angle_deg.whole.left"]["status"] in ("ok", "caveat")
+    assert "msdi_method" in M["foot_strike_angle_deg.whole.left"]["caveats"]
+    rel = out["relationships"][0]
+    assert rel["id"] == "xcorr.contact_time_vs_hr" and rel["reason"] == "no heart-rate data"
+    assert out["provenance"]["processing_s"] > 0

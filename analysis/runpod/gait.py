@@ -18,6 +18,9 @@ docs/analysis-design.md section 7.
    zero-crossing; TC = first local max of vertical acceleration after t1 (t5), or t1.
 4. Per step: contact time = TC - IC (Eq. 1); stride time = next IC - IC (same foot);
    swing time = next IC - TC.
+5. Foot pitch angle by the MSDI method of Falbriard et al. (2020), Front. Bioeng.
+   Biotechnol. 8:65 (sagittal-plane simplification, ours): foot-strike angle at IC and the
+   pre-activation angle before IC. Their more accurate JCA drift correction is not built.
 
 Filters are zero-phase (forward-backward); the paper does not state this (our choice).
 
@@ -99,6 +102,28 @@ def _zero_cross(x: np.ndarray, sign: str) -> np.ndarray:
     return np.flatnonzero((x[:-1] < 0) & (x[1:] >= 0)) + 1
 
 
+# ---------------------------------------------------------------- foot pitch angle (MSDI)
+def msdi_pitch(t: np.ndarray, pitch_rate: np.ndarray, minrot: list[int]) -> np.ndarray:
+    """Foot pitch angle (deg) by the modified strap-down integration of Falbriard et al. (2020),
+    Front. Bioeng. Biotechnol. 8:65, pp.3 to 4 (Eqs 1 to 5): between consecutive MinRot points
+    (minimum angular-velocity norm in stance, where the foot is assumed flat, angle 0), integrate
+    forwards from the first and backwards from the second and blend them linearly with time.
+    Simplification (ours): sagittal plane only, integrating the pitch rate as a planar angle
+    instead of 3D quaternions. Positive = toes higher than heel (the paper's convention, p.5).
+    NaN outside the first and last MinRot."""
+    theta = np.full(len(t), np.nan)
+    for a, b in zip(minrot[:-1], minrot[1:]):
+        if b - a < 2:
+            continue
+        seg_t, w = t[a:b + 1], pitch_rate[a:b + 1]
+        dt = np.diff(seg_t)
+        fwd = np.concatenate([[0.0], np.cumsum(0.5 * (w[1:] + w[:-1]) * dt)])
+        bwd = fwd - fwd[-1]                      # integrated backwards from 0 at b
+        wgt = (seg_t - seg_t[0]) / (seg_t[-1] - seg_t[0])
+        theta[a:b + 1] = np.degrees((1 - wgt) * fwd + wgt * bwd)
+    return theta
+
+
 # ---------------------------------------------------------------- events
 def detect_steps(s: Stream, cfg: Config, running_spans: list[tuple[float, float]],
                  static: tuple[float, float] | None = None) -> tuple[pd.DataFrame, dict]:
@@ -163,7 +188,7 @@ def detect_steps(s: Stream, cfg: Config, running_spans: list[tuple[float, float]
         pk, _ = find_peaks(av)
         t5 = t1 + int(pk[0]) if len(pk) else None
         tc = t5 if (g["tc_feature"] == "t5" and t5 is not None) else t1
-        rows.append({"i_ic": i0 + k1, "i_tc": i0 + tc, "i_t1": i0 + t1,
+        rows.append({"i_ic": i0 + k1, "i_tc": i0 + tc, "i_t1": i0 + t1, "i_mid": i0 + mid,
                      "tc_feature": "t5" if tc == t5 and g["tc_feature"] == "t5" else "t1"})
     if not rows:
         return pd.DataFrame(), {"status": "not_computed", "reason": "no complete gait cycles detected",
@@ -179,7 +204,21 @@ def detect_steps(s: Stream, cfg: Config, running_spans: list[tuple[float, float]
     st["swing_ms"] = (nxt - st.t_tc) * 1000
     st.loc[st.stride_ms > hi_st * 1000, ["stride_ms", "swing_ms"]] = np.nan   # gap between cycles
     st["valid"] = st.contact_ms.between(lo_ct, hi_ct)
-    st = st.drop(columns=["i_ic", "i_tc", "i_t1"])
+    # foot-strike angle at IC (mean of +-2 samples, Falbriard 2020 p.5) and pre-activation angle
+    # (last local maximum of the pitch angle before IC, p.5), from the MSDI pitch angle
+    theta = msdi_pitch(d["t_s"].to_numpy(), pitch, list(st.i_mid))
+    strike, preact = [], []
+    for ic, prev_mid in zip(st.i_ic, [None] + list(st.i_mid[:-1])):
+        win = theta[max(0, ic - 2):ic + 3]
+        strike.append(float(np.nanmean(win)) if np.isfinite(win).any() else np.nan)
+        if prev_mid is None or not np.isfinite(theta[prev_mid:ic + 1]).all():
+            preact.append(np.nan)
+            continue
+        pk, _ = find_peaks(theta[prev_mid:ic + 1])
+        preact.append(float(theta[prev_mid + pk[-1]]) if len(pk) else np.nan)
+    st["strike_deg"] = strike
+    st["preact_deg"] = preact
+    st = st.drop(columns=["i_ic", "i_tc", "i_t1", "i_mid"])
     info = {"status": "ok", "calibration": calib, "steps": int(len(st)), "valid_steps": int(st.valid.sum()),
             "tc_feature": g["tc_feature"], "mid_swings": len(ms_idx)}
     return st, info
