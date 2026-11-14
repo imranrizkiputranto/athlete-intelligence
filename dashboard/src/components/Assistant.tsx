@@ -52,7 +52,7 @@ function Thinking({ turn }: { turn: Turn }) {
   const expanded = !done || open;
   return (
     <div className="think">
-      <button type="button" className="think-toggle mono" aria-expanded={expanded} onClick={() => done && setOpen((o) => !o)}>
+      <button type="button" className="think-toggle" aria-expanded={expanded} onClick={() => done && setOpen((o) => !o)}>
         {done ? <span>Thought for {turn.thoughtS ?? 1}s</span> : <span className={reducedMotion() ? "" : "shimmer"}>Thinking…</span>}
         <Icon.chevron />
       </button>
@@ -82,16 +82,16 @@ function Meta({ e, onRated }: { e: Explanation; onRated: () => void }) {
           </span>
         )}
         <span className="chip">{e.model ?? e.model_requested}</span>
-        {e.latency_ms != null && <span className="mono subtle">{(e.latency_ms / 1000).toFixed(1)} s · ${e.cost_usd ?? 0}</span>}
+        {e.latency_ms != null && <span className="label">{(e.latency_ms / 1000).toFixed(1)} s · ${e.cost_usd ?? 0}</span>}
       </div>
       <div className="row" style={{ gap: 6 }}>
-        <span className="mono subtle">{rating ? "You rated this" : "Useful?"}</span>
+        <span className="label">{rating ? "You rated this" : "Useful?"}</span>
         {[1, 2, 3, 4, 5].map((n) => (
           <button key={n} type="button" className="chip" aria-pressed={rating === n} aria-label={`Rate ${n} out of 5`}
             onClick={() => api.rate(e.id, n, null).then(() => { setRating(n); onRated(); })}>{n}</button>
         ))}
       </div>
-      <p className="mono subtle">AI answer from computed metrics only. It can make mistakes: dashed numbers were not found in the data.</p>
+      <p className="label">AI answer from computed metrics only. It can make mistakes: dashed numbers were not found in the data.</p>
     </div>
   );
 }
@@ -172,7 +172,7 @@ export default function Assistant({ runId, hasAnalysis, history, onChange }: Pro
       <header className="a-head">
         <Spark />
         <strong id="assistant-title">{turns.length ? "Ask next" : "Ask about this run"}</strong>
-        <span className="mono">Answers from this run's metrics</span>
+        <span className="label">Answers from this run's metrics</span>
       </header>
 
       <div className="a-body">
@@ -203,7 +203,7 @@ export default function Assistant({ runId, hasAnalysis, history, onChange }: Pro
                     {t.status === "error" && (
                       <div className="resting fade-up">
                         <p className="small"><strong>The model did not answer.</strong> Free models are sometimes busy; try again in a moment.</p>
-                        <p className="mono subtle">{t.error}</p>
+                        <p className="label">{t.error}</p>
                       </div>
                     )}
                     {t.status === "resting" && (
@@ -226,7 +226,7 @@ export default function Assistant({ runId, hasAnalysis, history, onChange }: Pro
             placeholder={turns.length ? "Ask a follow-up…" : "Ask about this run…"} disabled={!hasAnalysis} />
           <button type="submit" className="a-send" aria-label="Send" disabled={!hasAnalysis || !typed.trim()}><Icon.arrowUp /></button>
         </form>
-        <span className="mono subtle a-chips-label">Try one of these</span>
+        <span className="label a-chips-label">Try one of these</span>
         <div className="a-chips">
           {questions.map((q, i) => (
             <button key={q.id} type="button" className="sq" style={{ animationDelay: `${i * 40}ms` }}

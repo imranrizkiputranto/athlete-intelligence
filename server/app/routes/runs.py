@@ -31,7 +31,27 @@ async def list_runs(limit: int = 100):
     runs = await db.runs.find().sort("created_at", -1).limit(limit).to_list(None)
     hr_counts = {d["_id"]: d["n"] async for d in await db.hr_files.aggregate(
         [{"$group": {"_id": "$run_id", "n": {"$sum": 1}}}])}
-    return [out({**r, "hr_files": hr_counts.get(r["_id"], 0)}) for r in runs]
+    ids = [r["analysis_id"] for r in runs if r.get("analysis_id")]
+    analyses = {a["_id"]: a async for a in db.analyses.find(
+        {"_id": {"$in": ids}}, {"source": 1, "analysis.run": 1, "analysis.metrics": 1, "analysis.series": 1})}
+    return [out({**r, "hr_files": hr_counts.get(r["_id"], 0),
+                 "summary": _card_summary(analyses.get(r.get("analysis_id")))}) for r in runs]
+
+
+def _card_summary(a: dict | None, points: int = 40) -> dict | None:
+    """What a feed card needs: duration, headline metrics and one downsampled trend line."""
+    if not a:
+        return None
+    an = a.get("analysis", {})
+    spark = None
+    for s in an.get("series") or []:
+        vals = next(iter((s.get("values") or {}).values()), None)
+        if vals:
+            step = max(1, len(vals) // points)
+            spark = {"id": s.get("id"), "label": s.get("label"), "unit": s.get("unit"), "values": vals[::step]}
+            break
+    return {"source": a.get("source"), "duration_s": (an.get("run") or {}).get("duration_s"),
+            "metrics": (an.get("metrics") or [])[:4], "spark": spark}
 
 
 @router.get("/runs/{run_id}")

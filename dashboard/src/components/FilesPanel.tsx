@@ -48,8 +48,8 @@ export default function FilesPanel({ detail, onChange }: { detail: RunDetail; on
     <section className="stack-sm" aria-labelledby="files-title">
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div className="stack-sm" style={{ gap: 4 }}>
-          <span className="eyebrow mono">Data</span>
-          <h2 id="files-title" className="card-title">Files in this run</h2>
+          <span className="label"><b>Data</b> · raw files</span>
+          <h2 id="files-title" className="display" style={{ fontSize: 44 }}>Files<span className="dim">in this run</span></h2>
         </div>
         <div className="row">
           <label className="btn btn--sm" style={{ cursor: "pointer" }}>
@@ -64,13 +64,13 @@ export default function FilesPanel({ detail, onChange }: { detail: RunDetail; on
       <div className="table-wrap">
         <table className="log">
           <caption className="sr-only">Files grouped into this run</caption>
-          <thead><tr><th className="mono">File</th><th className="mono">Source</th><th className="mono num">Size</th><th className="mono">CRC-32</th><th className="mono">Uploaded</th><th /></tr></thead>
+          <thead><tr><th>File</th><th>Source</th><th className="r">Size</th><th>CRC-32</th><th>Uploaded</th><th /></tr></thead>
           <tbody>
             {detail.pod_files.map((f) => (
               <tr key={f.id}>
                 <td className="mono">{f.stored_name}</td>
                 <td className="mono">{f.pod_id}{f.foot ? ` · ${f.foot}` : ""}</td>
-                <td className="mono num">{fmtBytes(f.bytes)}</td>
+                <td className="mono r">{fmtBytes(f.bytes)}</td>
                 <td className="mono">{f.crc32}</td>
                 <td className="mono">{fmtDate(f.uploaded_at)}</td>
                 <td>{moveSelect(f.id)}</td>
@@ -80,7 +80,7 @@ export default function FilesPanel({ detail, onChange }: { detail: RunDetail; on
               <tr key={f.id}>
                 <td className="mono">{f.original_name}</td>
                 <td className="mono">heart rate</td>
-                <td className="mono num">{fmtBytes(f.bytes)}</td>
+                <td className="mono r">{fmtBytes(f.bytes)}</td>
                 <td />
                 <td className="mono">{fmtDate(f.uploaded_at)}</td>
                 <td>{moveSelect(f.id)}</td>
@@ -89,7 +89,7 @@ export default function FilesPanel({ detail, onChange }: { detail: RunDetail; on
           </tbody>
         </table>
       </div>
-      <p className="mono subtle">Heart rate: Sensor Logger export (.csv or .zip). {msg}</p>
+      <p className="label">Heart rate: Sensor Logger export (.csv or .zip). {msg}</p>
     </section>
   );
 }

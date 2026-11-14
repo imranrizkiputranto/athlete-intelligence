@@ -1,78 +1,136 @@
+// Training: Strava-style feed. Left: athlete totals. Centre: one card per run. Right: sync health.
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { api } from "../api";
-import { SectionHeader, Stat, StatusBadge } from "../components/ui";
-import { fmtDay, fmtTime } from "../format";
-import type { Run } from "../types";
+import { Icon, SectionHeader, Sparkline, StatusBadge } from "../components/ui";
+import { fmtClock, fmtDate, fmtDuration, fmtPct, fmtSpeed, shortLabel } from "../format";
+import type { EvalSummary, Metric, Run } from "../types";
+
+const timeOfDay = (iso: string | null) => {
+  if (!iso) return "Run";
+  const h = new Date(iso).getHours();
+  return h < 5 ? "Night run" : h < 12 ? "Morning run" : h < 17 ? "Afternoon run" : h < 21 ? "Evening run" : "Night run";
+};
+
+function CardStat({ m }: { m?: Metric }) {
+  if (!m) return <div className="stat"><span className="label">–</span><span className="big">–</span></div>;
+  return (
+    <div className="stat">
+      <span className="label">{shortLabel(m.label)}</span>
+      <span className="big">{m.value ?? "–"}<span className="unit">{m.unit}</span></span>
+    </div>
+  );
+}
+
+function RunCard({ run }: { run: Run }) {
+  const s = run.summary;
+  const ms = s?.metrics ?? [];
+  return (
+    <Link to={`/runs/${run.id}`} className="card card-link run-card">
+      <div className="run-card-head">
+        <span className="avatar" aria-hidden="true">IR</span>
+        <div style={{ minWidth: 0 }}>
+          <strong>Imran Rizki Putranto</strong>
+          <p className="label">{fmtDate(run.started_at ?? run.created_at)} · {run.pods.join(" + ") || "no pods"}{run.hr_files ? " · HR" : ""}</p>
+        </div>
+        <span style={{ marginLeft: "auto" }}><StatusBadge status={run.status} /></span>
+      </div>
+      <div className="row between">
+        <h3>{timeOfDay(run.started_at)}</h3>
+        <div className="row" style={{ gap: 8 }}>
+          {s?.source === "fixture" && <span className="badge badge--soon">Example data</span>}
+          {run.rpe && <span className="chip">RPE {run.rpe.rpe}</span>}
+        </div>
+      </div>
+      <div className="statline" style={{ ["--cols" as string]: 4 }}>
+        <div className="stat"><span className="label">Time</span><span className="big">{fmtClock(s?.duration_s)}</span></div>
+        <CardStat m={ms.find((m) => m.id === "cadence")} />
+        <CardStat m={ms.find((m) => m.id === "contact_time")} />
+        <CardStat m={ms.find((m) => m.id === "heart_rate")} />
+      </div>
+      {s?.spark ? (
+        <div className="stack-sm" style={{ gap: 6 }}>
+          <span className="label">{s.spark.label} over the run</span>
+          <Sparkline values={s.spark.values} label={`${s.spark.label} over the run`} />
+        </div>
+      ) : (
+        <p className="label">{run.status === "processed" ? "No time series in this analysis" : "Waiting for the pipeline"}</p>
+      )}
+    </Link>
+  );
+}
 
 export default function RunsList() {
   const [runs, setRuns] = useState<Run[] | null>(null);
+  const [summary, setSummary] = useState<EvalSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const navigate = useNavigate();
 
   useEffect(() => {
     api.runs().then(setRuns).catch((e: Error) => setError(e.message));
+    api.summary().then(setSummary).catch(() => undefined);
   }, []);
 
   const rated = runs?.filter((r) => r.rpe) ?? [];
   const load = rated.reduce((sum, r) => sum + (r.rpe?.session_load ?? 0), 0);
+  const avgRpe = rated.length ? (rated.reduce((s, r) => s + (r.rpe?.rpe ?? 0), 0) / rated.length).toFixed(1) : "–";
+  const minutes = Math.round((runs ?? []).reduce((m, r) => m + (r.summary?.duration_s ?? 0), 0) / 60);
+  const u = summary?.uploads;
 
   return (
     <section className="wrap page">
-      <SectionHeader eyebrow="Run log" title="Every session, as it came off the pods.">
-        Each run groups the left pod, the right pod and the heart-rate file. Open a run for its metrics, charts and explanation.
-      </SectionHeader>
+      <SectionHeader label="Training" title="Every session." dim="Straight off the pods." />
 
-      {runs && (
-        <div className="stats" style={{ marginBottom: 32 }}>
-          <Stat accent value={runs.length} label="Runs recorded" />
-          <Stat value={runs.filter((r) => r.status === "processed").length} label="Processed" />
-          <Stat value={rated.length} label="Effort rated" />
-          <Stat value={load || "–"} label="Total session load" sub="RPE × minutes" />
-        </div>
-      )}
+      {error && <div className="banner" style={{ marginBottom: 24 }}><span className="badge badge--bad">Error</span> Could not load runs: {error}. Is the server running on :8080?</div>}
 
-      {error && <div className="banner"><span className="mono">Error</span> Could not load runs: {error}. Is the server running on :8080?</div>}
-      {!runs && !error && <p className="muted">Loading…</p>}
-
-      {runs && (
-        <div className="table-wrap">
-          {runs.length === 0 ? (
-            <div className="empty stack-sm">
-              <p className="card-title">No runs yet</p>
-              <p className="muted">Hold the pod's Boot button on home Wi-Fi to sync, or upload a file with the recipe in docs/contracts/upload.md.</p>
+      <div className="feed-layout">
+        <aside className="side" aria-label="Totals">
+          <div className="card profile">
+            <div className="row">
+              <span className="avatar" aria-hidden="true">IR</span>
+              <div>
+                <strong>Imran Rizki Putranto</strong>
+                <p className="label">London · Pod 1 + Pod 2</p>
+              </div>
             </div>
-          ) : (
-            <table className="log">
-              <caption className="sr-only">All recorded runs</caption>
-              <thead>
-                <tr>
-                  <th className="mono">Date</th>
-                  <th className="mono">Start</th>
-                  <th className="mono">Pods</th>
-                  <th className="mono">Heart rate</th>
-                  <th className="mono">Status</th>
-                  <th className="mono num">RPE</th>
-                  <th className="mono num">Load</th>
-                </tr>
-              </thead>
-              <tbody>
-                {runs.map((r) => (
-                  <tr key={r.id} className="clickable" onClick={() => navigate(`/runs/${r.id}`)}>
-                    <td><Link to={`/runs/${r.id}`} onClick={(e) => e.stopPropagation()}><strong>{fmtDay(r.started_at ?? r.created_at)}</strong></Link></td>
-                    <td className="mono">{r.started_at ? fmtTime(r.started_at) : <span className="subtle">no clock</span>}</td>
-                    <td className="mono">{r.pods.join(" + ") || "–"}</td>
-                    <td className="mono">{r.hr_files ? "Yes" : <span className="subtle">No</span>}</td>
-                    <td><StatusBadge status={r.status} /></td>
-                    <td className="num mono">{r.rpe ? r.rpe.rpe : "–"}</td>
-                    <td className="num mono">{r.rpe?.session_load ?? "–"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="mini-stats">
+              <div className="stat"><span className="label">Runs</span><span className="big">{runs?.length ?? "–"}</span></div>
+              <div className="stat"><span className="label">Minutes</span><span className="big">{runs ? minutes : "–"}</span></div>
+              <div className="stat"><span className="label">Avg RPE</span><span className="big">{avgRpe}</span></div>
+            </div>
+            <div className="stat">
+              <span className="label">Total session load</span>
+              <span className="big">{load || "–"}<span className="unit">RPE × min</span></span>
+            </div>
+          </div>
+        </aside>
+
+        <div className="feed">
+          {!runs && !error && <div className="card"><p className="muted">Loading…</p></div>}
+          {runs?.length === 0 && (
+            <div className="card empty">
+              <h3 className="display" style={{ fontSize: 40 }}>No runs yet</h3>
+              <p className="muted">Hold the pod's Boot button on home Wi-Fi to sync.</p>
+            </div>
           )}
+          {runs?.map((r) => <RunCard key={r.id} run={r} />)}
         </div>
-      )}
+
+        <aside className="side side--right" aria-label="Sync health">
+          <div className="card health">
+            <span className="label">Sync health</span>
+            <span className="big">{fmtPct(u?.success_rate)}<span className="unit">accepted</span></span>
+            <div className="health-row"><span className="muted">Uploads</span><span>{u ? `${u.accepted} of ${u.attempts}` : "–"}</span></div>
+            <div className="health-row"><span className="muted">Rejected</span><span>{u?.rejected ?? "–"}</span></div>
+            <div className="health-row"><span className="muted">Median speed</span><span>{fmtSpeed(u?.median_kbps)}</span></div>
+            <div className="health-row"><span className="muted">Upload to result</span><span>{fmtDuration(summary?.runs.median_upload_to_processed_s)}</span></div>
+            <Link to="/system" className="btn btn--sm">System log <Icon.arrowUpRight /></Link>
+          </div>
+          <div className="card card--well stack-sm">
+            <span className="label">Before each run</span>
+            <p className="small muted">Stand still for a few seconds, then three jumps. Repeat at the end. The jumps line up both pods and the heart rate.</p>
+          </div>
+        </aside>
+      </div>
     </section>
   );
 }

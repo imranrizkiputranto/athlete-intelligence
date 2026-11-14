@@ -1,13 +1,14 @@
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Link, Outlet, Route, Routes, useLocation } from "react-router-dom";
-import "@fontsource/space-grotesk/400.css";
-import "@fontsource/space-grotesk/500.css";
-import "@fontsource/space-grotesk/600.css";
-import "@fontsource/space-grotesk/700.css";
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/500.css";
+import "@fontsource/inter/600.css";
+import "@fontsource/barlow-condensed/600.css";
+import "@fontsource/barlow-condensed/700.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
-import "./tokens.css";
+import "./theme.css";
 import "./styles.css";
 import Nav from "./components/Nav";
 import Home from "./pages/Home";
@@ -32,6 +33,7 @@ function Layout() {
   return (
     <>
       <a href="#main" className="btn btn--primary skip">Skip to content</a>
+      <div className="hero-bg" aria-hidden="true" />
       <ScrollManager />
       <Nav />
       <main id="main">
@@ -39,8 +41,8 @@ function Layout() {
       </main>
       <footer className="footer">
         <div className="footer-inner">
-          <span className="mono subtle">© 2026 Imran Rizki Putranto · DESE71003 Sensing and IoT · Imperial College London</span>
-          <span className="row mono subtle">
+          <span className="label">© 2026 Imran Rizki Putranto · DESE71003 Sensing and IoT · Imperial College London</span>
+          <span className="row label">
             <Link to="/runs">Run log</Link>
             <Link to="/system">System log</Link>
             <a href="#main">Back to top ↑</a>
@@ -54,8 +56,8 @@ function Layout() {
 function NotFound() {
   return (
     <section className="wrap page stack">
-      <span className="eyebrow mono">404</span>
-      <h1 style={{ fontSize: 48 }}>Nothing here.</h1>
+      <span className="label">404</span>
+      <h1 className="display" style={{ fontSize: 80 }}>Off course.<span className="dim" style={{ display: "block" }}>Nothing here.</span></h1>
       <Link className="btn btn--primary" to="/" style={{ justifySelf: "start" }}>Back to the overview</Link>
     </section>
   );

@@ -38,8 +38,8 @@ export default function RpeForm({ runId, current, defaultMinutes, onSaved }: Pro
   return (
     <form className="card stack" onSubmit={submit} aria-labelledby="rpe-title">
       <div className="stack-sm">
-        <span className="eyebrow mono">Effort · RQ3</span>
-        <h2 id="rpe-title" className="card-title">How hard did it feel?</h2>
+        <span className="label"><b>Effort</b> · session RPE</span>
+        <h2 id="rpe-title" className="display" style={{ fontSize: 44 }}>How hard<span className="dim">did it feel?</span></h2>
       </div>
       <fieldset style={{ border: 0, padding: 0, margin: 0 }} className="stack-sm">
         <legend className="sr-only">Session RPE from 0 to 10</legend>
@@ -48,25 +48,26 @@ export default function RpeForm({ runId, current, defaultMinutes, onSaved }: Pro
             <button key={i} type="button" aria-pressed={rpe === i} aria-label={`${i}, ${ANCHORS[i]}`} onClick={() => setRpe(i)}>{i}</button>
           ))}
         </div>
-        <p className="mono subtle">{rpe} · {ANCHORS[rpe]}</p>
+        <div className="rpe-meter" aria-hidden="true" />
+        <p className="label">{rpe} · {ANCHORS[rpe]}</p>
       </fieldset>
       <div className="grid-2" style={{ gap: 12 }}>
         <label className="field">
-          <span className="mono subtle">Minutes</span>
+          <span className="label">Minutes</span>
           <input className="input" type="number" min={1} max={600} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
         </label>
         <div className="field" style={{ display: "grid", gap: 6 }}>
-          <span className="mono subtle">Session load</span>
-          <span className="stat-value" style={{ fontSize: 28 }}>{load ?? "–"}</span>
+          <span className="label">Session load</span>
+          <span className="big">{load ?? "–"}<span className="unit">RPE × min</span></span>
         </div>
       </div>
       <label className="field">
-        <span className="mono subtle">Note</span>
+        <span className="label">Note</span>
         <textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional: legs, weather, sleep…" />
       </label>
       <div className="row">
         <button type="submit" className="btn btn--primary" disabled={state === "saving"}>{current ? "Update rating" : "Save rating"}</button>
-        {state === "saved" && <span className="mono subtle" role="status">Saved</span>}
+        {state === "saved" && <span className="label" role="status">Saved</span>}
         {typeof state === "object" && <span className="small" role="alert">{state.error}</span>}
       </div>
     </form>

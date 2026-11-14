@@ -2,7 +2,7 @@ import { CartesianGrid, Line, LineChart, ReferenceArea, ResponsiveContainer, Too
 import type { Analysis, Series } from "../types";
 
 // Series colours read the theme tokens, so charts follow light and dark mode.
-const COLOURS = ["var(--accent)", "var(--ink)", "var(--ink-subtle)"];
+const COLOURS = ["var(--accent)", "var(--chart-2)", "var(--ink-subtle)"];
 const DASH = [undefined, "6 4", "2 4"];
 
 export default function SeriesChart({ series, segments }: { series: Series; segments?: Analysis["segments"] }) {
@@ -14,30 +14,30 @@ export default function SeriesChart({ series, segments }: { series: Series; segm
   });
 
   return (
-    <figure className="card chart-card" style={{ margin: 0 }}>
+    <figure className="card chart-card" style={{ margin: 0, minWidth: 0 }}>
       <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
-        <h3>{series.label} <span className="mono subtle">{series.unit}</span></h3>
-        <div className="legend mono subtle">
+        <h3>{series.label} <span className="label">{series.unit}</span></h3>
+        <div className="legend label">
           {keys.length > 1 && keys.map((k, i) => (
             <span key={k}><i style={{ background: COLOURS[i % COLOURS.length] }} />{k}</span>
           ))}
-          {segments?.early && <span><i style={{ background: "var(--surface-2)", border: "1px solid var(--rule)" }} />early / late</span>}
+          {segments?.early && <span><i style={{ background: "var(--accent-soft)" }} />early / late</span>}
         </div>
       </div>
       <ResponsiveContainer width="100%" height={240}>
         <LineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
-          <CartesianGrid stroke="var(--rule)" strokeDasharray="2 6" vertical={false} />
+          <CartesianGrid stroke="var(--line)" strokeDasharray="2 6" vertical={false} />
           <XAxis dataKey="min" type="number" domain={["dataMin", "dataMax"]} unit=" min"
-            tick={{ fontSize: 11, fill: "var(--ink-subtle)", fontFamily: "var(--font-mono)" }} stroke="var(--rule)" />
+            tick={{ fontSize: 11, fill: "var(--ink-subtle)", fontFamily: "var(--font-mono)" }} stroke="var(--line)" />
           <YAxis domain={["auto", "auto"]} width={48}
-            tick={{ fontSize: 11, fill: "var(--ink-subtle)", fontFamily: "var(--font-mono)" }} stroke="var(--rule)" />
+            tick={{ fontSize: 11, fill: "var(--ink-subtle)", fontFamily: "var(--font-mono)" }} stroke="var(--line)" />
           <Tooltip
-            contentStyle={{ background: "var(--surface)", border: "2px solid var(--line)", borderRadius: 8, boxShadow: "3px 3px 0 var(--shadow)", fontFamily: "var(--font-mono)", fontSize: 12 }}
+            contentStyle={{ background: "var(--surface)", border: "1px solid var(--line-strong)", borderRadius: 12, fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--ink)" }}
             labelStyle={{ color: "var(--ink-subtle)" }}
             formatter={(v: number, name: string) => [`${v} ${series.unit}`, name]}
             labelFormatter={(m: number) => `${m} min`} />
-          {segments?.early && <ReferenceArea x1={segments.early.start_s / 60} x2={segments.early.end_s / 60} fill="var(--ink)" fillOpacity={0.05} />}
-          {segments?.late && <ReferenceArea x1={segments.late.start_s / 60} x2={segments.late.end_s / 60} fill="var(--accent)" fillOpacity={0.1} />}
+          {segments?.early && <ReferenceArea x1={segments.early.start_s / 60} x2={segments.early.end_s / 60} fill="var(--ink)" fillOpacity={0.04} />}
+          {segments?.late && <ReferenceArea x1={segments.late.start_s / 60} x2={segments.late.end_s / 60} fill="var(--accent)" fillOpacity={0.08} />}
           {keys.map((k, i) => (
             <Line key={k} dataKey={k} stroke={COLOURS[i % COLOURS.length]} strokeDasharray={DASH[i % DASH.length]}
               dot={false} strokeWidth={2.5} isAnimationActive={false} />

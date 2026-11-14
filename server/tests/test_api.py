@@ -138,3 +138,10 @@ def test_eval_summary_and_questions(client):
     assert "explain" in ids
     run_id = s["latest_run"]["id"]
     assert client.post(f"/api/runs/{run_id}/explanations", json={"question_id": "nope"}).status_code == 400
+
+
+def test_runs_list_has_card_summary(client):
+    processed = [r for r in client.get("/api/runs").json() if r["status"] == "processed"]
+    s = processed[0]["summary"]
+    assert s["source"] == "fixture" and s["duration_s"] == 1800.0
+    assert len(s["metrics"]) == 4 and 0 < len(s["spark"]["values"]) <= 61

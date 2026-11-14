@@ -29,14 +29,14 @@ export default function SystemLog() {
 
   return (
     <section className="wrap page">
-      <SectionHeader eyebrow="System log · RQ5" title="Every transfer, including the failures.">
+      <SectionHeader label="System log · RQ5" title="Every transfer." dim="Failures included.">
         Logged by the server from the first byte. Rejected uploads stay in the log: they are the evidence for reliability.
       </SectionHeader>
 
-      {error && <div className="banner" style={{ marginBottom: 24 }}><span className="mono">Error</span> {error}</div>}
+      {error && <div className="banner" style={{ marginBottom: 24 }}><span className="badge badge--bad">Error</span> {error}</div>}
 
-      <div className="stats" style={{ marginBottom: 32 }}>
-        <Stat accent value={fmtPct(u?.success_rate)} label="Uploads accepted" sub={u ? `${u.accepted} of ${u.attempts}` : undefined} />
+      <div className="card statline" style={{ marginBottom: 48, ["--cols" as string]: 5 }}>
+        <Stat value={fmtPct(u?.success_rate)} label="Uploads accepted" sub={u ? `${u.accepted} of ${u.attempts}` : undefined} />
         <Stat value={u?.rejected ?? "–"} label="Rejected" sub="bad key, CRC or path" />
         <Stat value={fmtSpeed(u?.median_kbps)} label="Median speed" />
         <Stat value={fmtDuration(summary?.runs.median_upload_to_processed_s)} label="Upload to result" />
@@ -44,7 +44,7 @@ export default function SystemLog() {
       </div>
 
       <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
-        <h2 className="card-title">Uploads</h2>
+        <h2 className="display" style={{ fontSize: 36 }}>Uploads</h2>
         <button type="button" className="btn btn--sm" onClick={load}>Refresh</button>
       </div>
       <div className="table-wrap" style={{ marginBottom: 48 }}>
@@ -55,9 +55,9 @@ export default function SystemLog() {
             <caption className="sr-only">Upload events, newest first</caption>
             <thead>
               <tr>
-                <th className="mono">Time</th><th className="mono">Source</th><th className="mono">File</th>
-                <th className="mono num">Size</th><th className="mono num">Duration</th><th className="mono num">Speed</th>
-                <th className="mono">Result</th><th className="mono">Detail</th>
+                <th>Time</th><th>Source</th><th>File</th>
+                <th className="r">Size</th><th className="r">Duration</th><th className="r">Speed</th>
+                <th>Result</th><th>Detail</th>
               </tr>
             </thead>
             <tbody>
@@ -66,9 +66,9 @@ export default function SystemLog() {
                   <td className="mono">{fmtDay(e.received_at)} {fmtTime(e.received_at)}</td>
                   <td className="mono">{e.kind === "pod" ? e.pod_id : "heart rate"}</td>
                   <td className="mono">{e.run_id ? <Link to={`/runs/${e.run_id}`}>{e.file_name}</Link> : e.file_name}</td>
-                  <td className="mono num">{e.bytes_received ? fmtBytes(e.bytes_received) : "–"}</td>
-                  <td className="mono num">{e.duration_ms != null ? `${e.duration_ms} ms` : "–"}</td>
-                  <td className="mono num">{fmtSpeed(e.throughput_kbps)}</td>
+                  <td className="mono r">{e.bytes_received ? fmtBytes(e.bytes_received) : "–"}</td>
+                  <td className="mono r">{e.duration_ms != null ? `${e.duration_ms} ms` : "–"}</td>
+                  <td className="mono r">{fmtSpeed(e.throughput_kbps)}</td>
                   <td><ResultBadge e={e} /></td>
                   <td className="muted small" style={{ whiteSpace: "normal", minWidth: 200 }}>{e.error ?? ""}</td>
                 </tr>
@@ -78,7 +78,7 @@ export default function SystemLog() {
         )}
       </div>
 
-      <h2 className="card-title" style={{ marginBottom: 12 }}>Processing</h2>
+      <h2 className="display" style={{ fontSize: 36, marginBottom: 12 }}>Processing</h2>
       <div className="table-wrap">
         {timings && timings.length === 0 ? (
           <div className="empty"><p className="muted">No runs processed yet.</p></div>
@@ -87,8 +87,8 @@ export default function SystemLog() {
             <caption className="sr-only">Processing time per run</caption>
             <thead>
               <tr>
-                <th className="mono">Run</th><th className="mono">Pods</th><th className="mono">Analysis</th>
-                <th className="mono num">Processing</th><th className="mono num">Upload to result</th><th className="mono">Error</th>
+                <th>Run</th><th>Pods</th><th>Analysis</th>
+                <th className="r">Processing</th><th className="r">Upload to result</th><th>Error</th>
               </tr>
             </thead>
             <tbody>
@@ -97,8 +97,8 @@ export default function SystemLog() {
                   <td><Link to={`/runs/${t.id}`}>{fmtDay(t.created_at)} {fmtTime(t.created_at)}</Link></td>
                   <td className="mono">{t.pods.join(" + ") || "–"}</td>
                   <td className="mono">{t.analysis_source ?? t.status}</td>
-                  <td className="mono num">{fmtDuration(t.processing_s)}</td>
-                  <td className="mono num">{fmtDuration(t.upload_to_processed_s)}</td>
+                  <td className="mono r">{fmtDuration(t.processing_s)}</td>
+                  <td className="mono r">{fmtDuration(t.upload_to_processed_s)}</td>
                   <td className="muted small">{t.error ?? ""}</td>
                 </tr>
               ))}

@@ -24,6 +24,12 @@ export interface Run {
   upload_to_processed_s?: number;
   processing_s?: number;
   hr_files?: number;
+  summary?: {
+    source?: string;
+    duration_s?: number | null;
+    metrics: Metric[];
+    spark: { id: string; label: string; unit: string; values: number[] } | null;
+  } | null;
 }
 
 export interface PodFile {

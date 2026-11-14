@@ -1,0 +1,94 @@
+/*
+  Running Pod theme tokens. Dark is the default; light via data-theme="light" on <html>.
+  Rules kept from Imran's personal-website design system: text on the accent is always
+  --on-accent; the accent is never used as small text on the light background (use
+  --accent-text); focus ring = accent outline plus an ink halo; 4px spacing scale;
+  prefers-reduced-motion respected.
+*/
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0B0C0E;
+  --surface: #141518;
+  --surface-2: #1B1D21;
+  --surface-3: #24272C;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --ink: #F3F2EF;
+  --ink-muted: rgba(243, 242, 239, 0.70);
+  --ink-subtle: rgba(243, 242, 239, 0.52);
+  --accent: #FF6B2C;          /* signal orange */
+  --accent-text: #FF7A40;     /* accent as text: 6.9:1 on --bg */
+  --accent-soft: rgba(255, 107, 44, 0.14);
+  --on-accent: #0B0C0E;
+  --good: #3DDC84;
+  --bad: #FF5C5C;
+  --glow: radial-gradient(60% 55% at 15% 0%, rgba(255, 107, 44, 0.20), transparent 70%);
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 20px 40px -24px rgba(0, 0, 0, 0.8);
+  --chart-2: rgba(243, 242, 239, 0.75);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #F5F4F1;
+  --surface: #FFFFFF;
+  --surface-2: #EFEEEA;
+  --surface-3: #E4E2DD;
+  --line: rgba(17, 18, 20, 0.09);
+  --line-strong: rgba(17, 18, 20, 0.18);
+  --ink: #111214;
+  --ink-muted: rgba(17, 18, 20, 0.70);
+  --ink-subtle: rgba(17, 18, 20, 0.56);
+  --accent: #FF6B2C;
+  --accent-text: #B8410C;     /* 5.6:1 on --bg; the bright accent is fills only */
+  --accent-soft: rgba(255, 107, 44, 0.14);
+  --on-accent: #111214;
+  --good: #1E9E57;
+  --bad: #D03A3A;
+  --glow: radial-gradient(60% 55% at 15% 0%, rgba(255, 107, 44, 0.16), transparent 70%);
+  --shadow: 0 1px 2px rgba(17, 18, 20, 0.04), 0 16px 32px -20px rgba(17, 18, 20, 0.18);
+  --chart-2: rgba(17, 18, 20, 0.7);
+}
+
+:root {
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --fs-hero: clamp(56px, 8.4vw, 128px);
+  --fs-section: clamp(40px, 6vw, 80px);
+  --fs-lead: 19px;
+  --fs-body: 16px;
+  --fs-small: 14px;
+  --fs-label: 11px;
+
+  --s-4: 4px; --s-8: 8px; --s-12: 12px; --s-16: 16px; --s-24: 24px;
+  --s-32: 32px; --s-48: 48px; --s-64: 64px; --s-96: 96px; --s-128: 128px;
+  --gutter: 32px;
+  --maxw: 1200px;
+
+  --r-sm: 8px;
+  --r: 16px;
+  --r-lg: 24px;
+  --r-pill: 999px;
+
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur: 200ms;
+  --dur-slow: 400ms;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px var(--bg);
+  border-radius: 6px;
+}
+
+@media (max-width: 680px) {
+  :root { --gutter: 16px; --fs-lead: 17px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
