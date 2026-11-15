@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
 """Receive run files uploaded by the pods over Wi-Fi (test T5).
 
 Run this on the laptop, on the same Wi-Fi network as the pod. The pod's Wi-Fi
@@ -17,8 +21,8 @@ This stands in for the cloud API until option A or B is chosen; the pod side
 only needs a different RECEIVER_URL later.
 
 Usage:
-  RUNPOD_KEY='same string as POD_API_KEY in secrets.h' python3 tools/pod_receiver.py
-  python3 tools/pod_receiver.py --port 8080 --out data/raw/pods
+  RUNPOD_KEY='same string as POD_API_KEY in secrets.h' uv run tools/pod_receiver.py
+  uv run tools/pod_receiver.py --port 8080 --out data/raw/pods
 
 Security (for the report): plain HTTP on the local network, a shared key in a
 header, no TLS. Fine for a home network test; the cloud version needs HTTPS and

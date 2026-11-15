@@ -89,7 +89,7 @@ Requirement links refer to the project scope (R1: pod logs every run without gap
 
 **Why:** one pod produces about 22 MB per hour at 500 Hz (16-byte records). The sync design (Wi-Fi after the run) only works if this uploads in reasonable time and energy.
 
-**Method:** upload `firmware/pod_logger` with `secrets.h` filled in. On the laptop: `RUNPOD_KEY=... python3 tools/pod_receiver.py` and put the URL it prints into `secrets.h`. On the pod (Serial Monitor): `mkdummy 20`, then `wifi`. The pod prints `UPLOAD ... ms= kbps= rssi=` for each file; the receiver prints `SAVED` with its own timing. Repeat 3 times and at two distances from the router (delete the synced test file with `delete-synced YES` between repeats, or use `mkdummy 20` again: it overwrites). Later repeat against the cloud URL with HTTPS.
+**Method:** upload `firmware/pod_logger` with `secrets.h` filled in. On the laptop: `RUNPOD_KEY=... uv run tools/pod_receiver.py` and put the URL it prints into `secrets.h`. On the pod (Serial Monitor): `mkdummy 20`, then `wifi`. The pod prints `UPLOAD ... ms= kbps= rssi=` for each file; the receiver prints `SAVED` with its own timing. Repeat 3 times and at two distances from the router (delete the synced test file with `delete-synced YES` between repeats, or use `mkdummy 20` again: it overwrites). Later repeat against the cloud URL with HTTPS.
 
 **Record:** RSSI (dBm), seconds, throughput (KB/s), battery percentage before and after, checksum match on the laptop.
 
@@ -109,8 +109,8 @@ Requirement links refer to the project scope (R1: pod logs every run without gap
 
 **Why:** fallback if Wi-Fi upload is slow or unreliable; the Feather has no USB mass storage (USB serial only), so files are streamed over serial to a laptop script.
 
-**Method:** with `firmware/pod_logger` running, Serial Monitor closed: `mkdummy 20` (from the Serial Monitor, then close it), then `python3 tools/pod_usb_copy.py --file TEST0020.BIN`. The script prints seconds, KB/s and the CRC check, and marks the file synced only on a match.
+**Method:** with `firmware/pod_logger` running, Serial Monitor closed: `mkdummy 20` (from the Serial Monitor, then close it), then `uv run tools/pod_usb_copy.py --file TEST0020.BIN`. The script fetches the file in 8 KB blocks, each with its own CRC-32, re-requests damaged blocks, prints seconds, KB/s and the number of block retries, and the pod marks the file synced only if the whole-file CRC matches (needs pod_logger v0.1.1 or later; see the 15 Nov worklog entry for why).
 
-**Record:** seconds, throughput, CRC match.
+**Record:** seconds, throughput, block retries, CRC match.
 
 **Pass:** 20 MB in under 10 minutes with matching CRC32; repeatable 3 times.

@@ -5,6 +5,7 @@
  * Hardware: Adafruit ESP32-C6 Feather + LSM6DSOX IMU (STEMMA QT) + SPI Flash SD (XTSD 2 GB)
  *           + 500 mAh LiPo. Wiring as docs/wiring.md (SD chip select on IO7).
  * Author  : written by Claude Code (AI) for Imran Rizki Putranto, 2026-11-08.
+ *           v0.1.1 (2026-11-15): block transfer ("blk") for reliable USB copy.
  *           Sampling core reused from firmware/bench_test (T3).
  *
  * What it does
@@ -24,7 +25,7 @@
  *   Wi-Fi sync: on/off every 0.25 s     error or low battery: 3 quick flashes every 2 s
  *
  * USB serial commands (115200; one per line). Used by tools/pod_usb_copy.py:
- *   help | status | list | get NAME | ack NAME CRC | start | stop | wifi
+ *   help | status | list | get NAME | blk NAME OFFSET LEN | ack NAME CRC | start | stop | wifi
  *   mkdummy MB (test file for T5/T7) | delete-synced YES
  *
  * Build: board "Adafruit Feather ESP32-C6", esp32 core 3.3.12, USB CDC On Boot: Enabled,
@@ -55,7 +56,7 @@
 // CONFIG: pins and tunables. Pins match firmware/bench_test (all verified on the
 // bench, 7 to 8 Nov). Change here and record the change in docs/worklog.md.
 // =============================================================================
-#define FIRMWARE_VERSION   "pod_logger v0.1"
+#define FIRMWARE_VERSION   "pod_logger v0.1.1"
 #define SERIAL_BAUD        115200
 
 const uint8_t  PIN_I2C_SDA      = 19;
@@ -544,6 +545,60 @@ void cmdGet(const String &name) {
   strncpy(lastGetName, name.c_str(), sizeof(lastGetName) - 1);
 }
 
+// Block transfer (v0.1.1). The USB serial driver in esp32 core 3.3.12 (HWCDC) can
+// silently drop queued bytes when it briefly sees the host as disconnected, while
+// write() still reports success (worklog, 15 Nov). So the laptop fetches a file in
+// blocks, each with its own CRC-32, and re-requests any block that arrives damaged.
+// Protocol: "blk NAME OFFSET LEN" -> "BLK NAME OFFSET N CRC\n" then N raw bytes
+// (N = LEN, or less at the end of the file; 0 past the end).
+// The pod also chains the block CRCs into a whole-file CRC while blocks arrive in
+// order (a retry of the last block is allowed), so "ack" can check the laptop's
+// whole-file CRC without re-reading the file.
+#define BLK_MAX 8192
+char blkName[16] = "";
+uint32_t blkLastOff = 0, blkNextOff = 0, blkCrcBefore = 0, blkCrcAfter = 0;
+bool blkChainOk = false;
+
+void cmdBlk(const String &arg) {
+  int s1 = arg.indexOf(' '), s2 = arg.indexOf(' ', s1 + 1);
+  if (s1 <= 0 || s2 <= s1) { Serial.println(F("ERR usage: blk NAME OFFSET LEN")); return; }
+  String name = arg.substring(0, s1);
+  uint32_t off = (uint32_t)strtoul(arg.substring(s1 + 1, s2).c_str(), nullptr, 10);
+  uint32_t len = (uint32_t)strtoul(arg.substring(s2 + 1).c_str(), nullptr, 10);
+  if (len > BLK_MAX) len = BLK_MAX;
+  File f = SD.open(String(RUN_DIR) + "/" + name, FILE_READ);
+  if (!isRunFile(name.c_str()) || !f) { Serial.print(F("ERR no_such_file ")); Serial.println(name); return; }
+  uint32_t size = f.size();
+  uint32_t n = (off >= size) ? 0 : min(len, size - off);
+  static uint8_t buf[BLK_MAX];
+  if (n && (!f.seek(off) || f.read(buf, n) != (int)n)) { f.close(); Serial.println(F("ERR sd_read")); return; }
+  f.close();
+  uint32_t crc = crcUpdate(0, buf, n);
+
+  // Whole-file CRC chain: start at 0, continue in order, allow a retry of the last block.
+  bool same = (name == blkName);
+  uint32_t base; bool ok;
+  if (off == 0)                                     { base = 0;            ok = true; }
+  else if (same && blkChainOk && off == blkNextOff) { base = blkCrcAfter;  ok = true; }
+  else if (same && blkChainOk && off == blkLastOff) { base = blkCrcBefore; ok = true; }
+  else                                              { base = 0;            ok = false; }
+  strncpy(blkName, name.c_str(), sizeof(blkName) - 1);
+  blkChainOk = ok; blkLastOff = off; blkNextOff = off + n;
+  blkCrcBefore = base; blkCrcAfter = crcUpdate(base, buf, n);
+  if (ok && off + n == size) {                      // last block: whole-file CRC known
+    lastGetCrc = blkCrcAfter;
+    strncpy(lastGetName, name.c_str(), sizeof(lastGetName) - 1);
+  }
+
+  Serial.setTxTimeoutMs(2000);
+  Serial.printf("BLK %s %lu %lu %s\n", name.c_str(), (unsigned long)off, (unsigned long)n, crcHex(crc).c_str());
+  size_t sent = 0;
+  while (sent < n) sent += Serial.write(buf + sent, n - sent);
+  Serial.flush();
+  Serial.setTxTimeoutMs(100);
+  updateLed();
+}
+
 void cmdAck(const String &name, const String &crcText) {
   uint32_t crc = (name == lastGetName) ? lastGetCrc : fileCrc((String(RUN_DIR) + "/" + name).c_str());
   if (crcText.equalsIgnoreCase(crcHex(crc))) {
@@ -617,11 +672,12 @@ void handleLine(String line) {
 
   if (cmd == "help" || cmd == "h") {
     Serial.println(F(FIRMWARE_VERSION));
-    Serial.println(F("Commands: status | list | get NAME | ack NAME CRC | start | stop | wifi | mkdummy MB | delete-synced YES"));
+    Serial.println(F("Commands: status | list | get NAME | blk NAME OFF LEN | ack NAME CRC | start | stop | wifi | mkdummy MB | delete-synced YES"));
     Serial.println(F("Button: short press start/stop a run; hold 3 s when idle for Wi-Fi sync."));
   }
   else if (cmd == "list")  cmdList();
   else if (cmd == "get")   cmdGet(arg);
+  else if (cmd == "blk")   cmdBlk(arg);
   else if (cmd == "ack")   { int s2 = arg.indexOf(' '); cmdAck(arg.substring(0, s2), arg.substring(s2 + 1)); }
   else if (cmd == "start") startRun();
   else if (cmd == "wifi")  wifiSync();

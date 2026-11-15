@@ -149,16 +149,16 @@ Files are `/RUNS/RUNnnnn.BIN` on the SD chip, plus `/RUNS/RUNLOG.CSV` (one line 
 By cable (close the Serial Monitor first):
 
 ```bash
-python3 tools/pod_usb_copy.py
+uv run tools/pod_usb_copy.py
 ```
 
 By Wi-Fi (laptop and pod on the same network). Start the receiver, then hold the pod's Boot button for 3 s:
 
 ```bash
-RUNPOD_KEY='same as POD_API_KEY in secrets.h' python3 tools/pod_receiver.py
+RUNPOD_KEY='same as POD_API_KEY in secrets.h' uv run tools/pod_receiver.py
 ```
 
-Both save to `data/raw/pods/<pod id>/` and mark a file synced on the pod only after the CRC-32 checksum matches. Nothing is deleted on the pod unless you send `delete-synced YES`.
+Both save to `data/raw/pods/<pod id>/` and mark a file synced on the pod only after the CRC-32 checksum matches. The USB copy works in 8 KB blocks, each CRC-checked and re-requested if damaged, because the ESP32-C6's USB serial driver can silently drop bytes (needs pod_logger v0.1.1 or later). Nothing is deleted on the pod unless you send `delete-synced YES`.
 
 ### Decoding a run
 
