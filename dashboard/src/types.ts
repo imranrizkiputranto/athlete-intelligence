@@ -216,7 +216,7 @@ export interface Question {
 export interface EvalSummary {
   runs: { total: number; processed: number; failed: number; median_upload_to_processed_s: number | null };
   uploads: {
-    attempts: number; accepted: number; rejected: number; success_rate: number | null;
+    attempts: number; accepted: number; incomplete: number; rejected: number; success_rate: number | null;
     bytes_stored: number; median_kbps: number | null;
   };
   explanations: {
@@ -239,7 +239,7 @@ export interface UploadEvent {
   duration_ms?: number;
   throughput_kbps?: number | null;
   status_code: number;
-  result: "saved" | "duplicate" | "rejected";
+  result: "saved" | "duplicate" | "incomplete" | "rejected";
   error?: string | null;
   run_id?: string | null;
 }

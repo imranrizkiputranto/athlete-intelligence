@@ -227,3 +227,20 @@ def test_reanalysis_keeps_upload_to_result(client):
     client.post(f"/api/runs/{run['run_id']}/process")
     after = next(r for r in client.get("/api/eval/tables/rq5_runs").json() if r["run_id"] == run["run_id"])
     assert after["upload_to_processed_s"] == before
+
+
+def test_short_upload_is_incomplete_not_rejected(client):
+    """A sync cut short by the button (pod_logger v0.2) arrives with fewer bytes than announced."""
+    body = run_file("pod1", 7, 0)
+    crc = f"{zlib.crc32(body) & 0xFFFFFFFF:08x}"
+    r = client.put("/upload/pod1/RUN0007.BIN", content=body[:500],
+                   headers={"X-Pod-Key": "key-one", "X-CRC32": crc, "Content-Length": str(len(body)),
+                            "X-Pod-Fw": "pod_logger 0.2", "X-Pod-Rssi": "-61", "X-Pod-Vbat": "3.912"})
+    assert r.status_code == 422 and r.json()["ok"] is False
+    ev = client.get("/api/eval/uploads").json()[0]
+    assert ev["file_name"] == "RUN0007.BIN" and ev["result"] == "incomplete"
+    assert ev["pod_fw"] == "pod_logger 0.2" and ev["pod_rssi_dbm"] == -61 and ev["pod_vbat_v"] == 3.912
+    s = client.get("/api/eval/summary").json()["uploads"]
+    assert s["incomplete"] >= 1 and s["accepted"] + s["incomplete"] + s["rejected"] == s["attempts"]
+    # the full file at the next sync is saved normally
+    assert put(client, "pod1", "RUN0007.BIN", body, "key-one").json()["ok"] is True

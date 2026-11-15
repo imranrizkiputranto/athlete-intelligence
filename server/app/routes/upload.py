@@ -13,6 +13,7 @@ import zlib
 
 from fastapi import APIRouter, BackgroundTasks, Request
 from fastapi.responses import JSONResponse
+from starlette.requests import ClientDisconnect
 
 from ..config import settings
 from ..db import get_db, new_id, now
@@ -98,6 +99,14 @@ async def upload(pod_id: str, file_name: str, request: Request, background: Back
                 if len(head) < HEADER_BYTES:
                     head += chunk[: HEADER_BYTES - len(head)]
         secs = max(time.perf_counter() - t0, 1e-6) if t0 else 0.0
+    except ClientDisconnect:
+        # The pod closed the connection mid-file (a button press cuts a sync short; pod_logger
+        # v0.2). Not a server fault: logged as incomplete, the file is re-sent at the next sync.
+        tmp.unlink(missing_ok=True)
+        log.info("INCOMPLETE %s/%s: pod disconnected after %d of %d bytes", pod_id, file_name, got, length)
+        ev.update(bytes_received=got)
+        return await reply(422, {"ok": False, "error": "incomplete"}, "incomplete",
+                           f"pod disconnected after {got} of {length} bytes")
     except Exception as e:
         tmp.unlink(missing_ok=True)
         log.exception("upload stream failed")
@@ -109,8 +118,10 @@ async def upload(pod_id: str, file_name: str, request: Request, background: Back
 
     if got != length or crc_hex != ev["crc_claimed"]:
         tmp.unlink(missing_ok=True)
+        short = got < length
         return await reply(422, {"ok": False, "error": "incomplete or CRC mismatch", "crc32": crc_hex},
-                           "rejected", f"got {got} of {length} bytes, crc {crc_hex} vs {ev['crc_claimed']}")
+                           "incomplete" if short else "rejected",
+                           f"got {got} of {length} bytes, crc {crc_hex} vs {ev['crc_claimed']}")
 
     try:
         existing = await db.pod_files.find_one({"pod_id": pod_id, "original_name": file_name, "crc32": crc_hex})

@@ -8,7 +8,8 @@ import type { EvalSummary, RunTiming, UploadEvent } from "../types";
 // RQ5: does the system collect, transfer and store data reliably and automatically?
 
 function ResultBadge({ e }: { e: UploadEvent }) {
-  const cls = e.result === "saved" ? "badge--live" : e.result === "duplicate" ? "badge--soon" : "badge--bad";
+  const cls = e.result === "saved" ? "badge--live" : e.result === "duplicate" ? "badge--soon"
+    : e.result === "incomplete" ? "badge--progress" : "badge--bad";
   return <span className={`badge ${cls}`} title={e.error ?? undefined}>{e.result} · {e.status_code}</span>;
 }
 
@@ -37,7 +38,7 @@ export default function SystemLog() {
 
       <div className="card statline" style={{ marginBottom: 48, ["--cols" as string]: 5 }}>
         <Stat value={fmtPct(u?.success_rate)} label="Uploads accepted" sub={u ? `${u.accepted} of ${u.attempts}` : undefined} />
-        <Stat value={u?.rejected ?? "–"} label="Rejected" sub="bad key, CRC or path" />
+        <Stat value={u?.rejected ?? "–"} label="Rejected" sub={u?.incomplete ? `bad key, CRC or path · ${u.incomplete} cut short` : "bad key, CRC or path"} />
         <Stat value={fmtSpeed(u?.median_kbps)} label="Median speed" />
         <Stat value={fmtDuration(summary?.runs.median_upload_to_processed_s)} label="Upload to result" />
         <Stat value={u ? fmtBytes(u.bytes_stored) : "–"} label="Stored" />
