@@ -21,6 +21,7 @@ Usage:
   uv run tools/pod_usb_copy.py --all            # copy every file again
   uv run tools/pod_usb_copy.py --file RUN0003.BIN
   uv run tools/pod_usb_copy.py --list           # only list what is on the pod
+  uv run tools/pod_usb_copy.py --logs           # also copy the SD logs (v0.2.1+)
   uv run tools/pod_usb_copy.py --port /dev/cu.usbmodem14201
 
 uv installs pyserial from the header above. Close the Arduino Serial Monitor first:
@@ -91,9 +92,22 @@ def wait_for(ser: serial.Serial, prefixes, timeout: float = 10.0) -> str:
     raise TimeoutError(f"no {prefixes} reply")
 
 
-def status(ser: serial.Serial) -> dict:
-    send(ser, "status")
-    line = wait_for(ser, ["STATUS"])
+def status(ser: serial.Serial, wait_s: float = 180) -> dict:
+    """Pod status. Waits while the pod is busy with Wi-Fi (v0.2 tries Wi-Fi at wake)."""
+    end = time.time() + wait_s
+    told = False
+    while True:
+        send(ser, "status")
+        line = wait_for(ser, ["STATUS"])
+        if not line.startswith("ERR busy_syncing"):
+            break
+        if time.time() > end:
+            sys.exit("The pod stayed busy with Wi-Fi; try again, or press Reset and copy before it connects.")
+        if not told:
+            print("Pod is busy with Wi-Fi (uploading or setting the clock); waiting...")
+            told = True
+        time.sleep(2)
+        drain(ser)
     fields = {}
     for part in shlex.split(line)[1:]:   # shlex keeps fw="pod_logger v0.1" together
         if "=" in part:
@@ -179,6 +193,30 @@ def get_file(ser: serial.Serial, name: str, expected_size: int):
     return bytes(data), our_crc, time.time() - t0, retries
 
 
+LOG_FILES = ("RUNLOG.CSV", "SYNCLOG.CSV", "BATTLOG.CSV", "SYNCED.TXT")
+
+
+def copy_logs(ser: serial.Serial, dest: Path) -> None:
+    """Copy the pod's SD logs (they keep growing, so each copy replaces the last)."""
+    dest = dest / "logs"
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in LOG_FILES:
+        send(ser, f"size {name}")
+        line = wait_for(ser, ["SIZE "])
+        if line.startswith("ERR"):
+            print(f"  logs: the pod does not support log download ({line}); needs firmware v0.2.1 or later")
+            return
+        size = int(line.split()[2])
+        if size < 0:
+            print(f"  {name}: not on the pod yet")
+            continue
+        data, crc, secs, retries = get_file(ser, name, size)
+        tmp = dest / (name + ".part")
+        tmp.write_bytes(data)
+        tmp.replace(dest / name)
+        print(f"  saved {dest / name}  {size} bytes, CRC {crc}, {retries} block retries")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--port", help="serial port, e.g. /dev/cu.usbmodem14201")
@@ -187,6 +225,8 @@ def main() -> None:
     ap.add_argument("--file", help="copy only this file")
     ap.add_argument("--list", action="store_true", help="list files and exit")
     ap.add_argument("--no-ack", action="store_true", help="do not mark files synced on the pod")
+    ap.add_argument("--logs", action="store_true",
+                    help="also copy RUNLOG.CSV, SYNCLOG.CSV, BATTLOG.CSV and SYNCED.TXT into <pod>/logs/ (firmware v0.2.1+)")
     args = ap.parse_args()
 
     ser = open_port(args.port or find_port())
@@ -207,6 +247,8 @@ def main() -> None:
     todo = [f for f in files if (args.file == f[0]) or (not args.file and (args.all or not f[2]))]
     if not todo:
         print("Nothing to copy.")
+        if args.logs:
+            copy_logs(ser, args.out / pod)
         return
 
     dest = args.out / pod
@@ -220,12 +262,19 @@ def main() -> None:
             failures += 1
             drain(ser)
             continue
-        tmp = dest / (name + ".part")
+        target = dest / name
+        if target.exists() and f"{zlib.crc32(target.read_bytes()) & 0xFFFFFFFF:08x}" != our_crc:
+            # Same name, different file (e.g. a new SD card restarting at RUN0001): keep both,
+            # as the App server does (upload.md section 5). Never overwrite a different run.
+            target = dest / f"{Path(name).stem}_{our_crc}{Path(name).suffix}"
+            print(f"  note: {name} already on the laptop with different contents; saving as {target.name}")
+        tmp = dest / (target.name + ".part")
         tmp.write_bytes(data)
-        tmp.replace(dest / name)
+        tmp.replace(target)
+        name_saved = target
         rate = len(data) / 1024 / secs if secs else 0
         total_bytes += len(data); total_s += secs
-        msg = (f"  saved {dest / name}  {len(data)} bytes in {secs:.1f} s ({rate:.0f} KB/s), "
+        msg = (f"  saved {name_saved}  {len(data)} bytes in {secs:.1f} s ({rate:.0f} KB/s), "
                f"CRC {our_crc}, {retries} block retries")
         if not args.no_ack:
             send(ser, f"ack {name} {our_crc}")
@@ -237,6 +286,8 @@ def main() -> None:
                 failures += 1
         print(msg)
 
+    if args.logs:                       # last, so SYNCLOG includes this session's copies
+        copy_logs(ser, args.out / pod)
     if total_s:
         print(f"Done: {total_bytes/1e6:.2f} MB in {total_s:.1f} s, {total_bytes/1024/total_s:.0f} KB/s average; "
               f"{failures} failed.")

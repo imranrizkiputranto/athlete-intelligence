@@ -137,22 +137,34 @@ For the Arduino Nano Every (wiring checks only) use profile `nano_every`.
 
 ## Recording a run (pod_logger)
 
-1. Copy `firmware/secrets.h.example` to `firmware/pod_logger/secrets.h` and fill it in (Wi-Fi, pod ID, key, receiver URL). Optional: without it, everything except Wi-Fi sync works.
+1. Optional, for Wi-Fi: copy `firmware/secrets.h.example` to `firmware/pod_logger/secrets.h` and fill it in (one or two networks, upload key, receiver URL). Without it everything except Wi-Fi works.
 2. Upload `firmware/pod_logger/pod_logger.ino` with the same IDE settings as the bench test **plus Tools > Partition Scheme > "Huge APP (3MB No OTA/1MB SPIFFS)"**.
-3. On the pod: **short press Boot** to start a run (LED blinks every 0.5 s), short press again to stop. Idle: one blink every 2 s. Fault or low battery: three quick flashes.
-4. Do 3 sync jumps after standing still for a few seconds, at the start and at the end.
+3. Once per board, in the Serial Monitor: `setid pod1` (right foot) or `setid pod2` (left foot). Stored on the board, so it survives firmware updates.
+4. On the pod (v0.2):
+   - **Short press Boot:** start a run, short press again to stop.
+   - **Hold Boot 3 s:** deep sleep (a run in progress is stopped and saved first). **Reset** wakes the pod.
+   - At wake and after each run the pod tries Wi-Fi for up to 8 s (clock by NTP, upload of unsynced runs). No network is normal. A short press during the attempt cancels it and starts a run at once.
+5. Do 3 sync jumps after standing still for a few seconds, at the start and at the end.
 
-Files are `/RUNS/RUNnnnn.BIN` on the SD chip, plus `/RUNS/RUNLOG.CSV` (one line per run: samples, missed, battery, stop reason).
+| NeoPixel | Meaning | Red LED |
+| :--- | :--- | :--- |
+| Green blink every 2 s (amber if battery below 3.6 V) | Idle | Short blink every 2 s |
+| Red | Recording | Blink every 0.5 s |
+| Blue | Wi-Fi (clock, upload) | On/off every 0.25 s |
+| Amber, 3 quick flashes | Fault (IMU or SD missing, battery too low to start) | 3 quick flashes |
+| White flash, then off | Going to sleep | Off |
+
+Files on the SD chip: `/RUNS/RUNnnnn.BIN` (format v3: header, samples, footer with counters and CRC), `RUNLOG.CSV` (one line per run), `SYNCLOG.CSV` (one line per transfer or Wi-Fi attempt), `BATTLOG.CSV` (battery once a minute during runs). Specification: `docs/contracts/pod-data-file.md`.
 
 ### Getting runs onto the laptop
 
 By cable (close the Serial Monitor first):
 
 ```bash
-uv run tools/pod_usb_copy.py
+uv run tools/pod_usb_copy.py          # add --logs to also copy RUNLOG, SYNCLOG and BATTLOG (v0.2.1+)
 ```
 
-By Wi-Fi (laptop and pod on the same network). Start the receiver, then hold the pod's Boot button for 3 s:
+By Wi-Fi (laptop and pod on the same network): start the receiver (or the App server, `server/README.md`), then wake the pod with Reset or finish a run; for testing, type `wifi` in the Serial Monitor.
 
 ```bash
 RUNPOD_KEY='same as POD_API_KEY in secrets.h' uv run tools/pod_receiver.py
@@ -164,10 +176,10 @@ Both save to `data/raw/pods/<pod id>/` and mark a file synced on the pod only af
 
 ```bash
 cd analysis
-python3 -m runpod.decode ../data/raw/pods/pod1-left/RUN0001.BIN --parquet run1.parquet
+uv run --with-requirements requirements.txt python -m runpod.decode ../data/raw/pods/pod1/RUN0001.BIN
 ```
 
-Prints the header and a summary (samples, duration, rate, gaps, percentage kept). Python needs numpy, pandas and pyserial (pyarrow for Parquet).
+Prints the header, footer and a summary (samples, duration, rate, gaps, percentage kept), and writes the samples table (Parquet; `--csv` for CSV) and a metadata JSON to `data/interim/pods/<pod id>/` (contract sections 6 and 7). Reads format v1, v2 and v3.
 
 ## Data and privacy
 

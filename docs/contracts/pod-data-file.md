@@ -2,7 +2,7 @@
 
 | | |
 | :--- | :--- |
-| **Status** | DRAFT v0.1, 13 Nov 2026. Section 2 (binary on the pod) approved by Imran 13 Nov; rest awaiting Pipeline review |
+| **Status** | DRAFT v0.2, 15 Nov 2026. Section 2 (binary on the pod) approved by Imran 13 Nov. Implemented in `pod_logger` v0.2 and `runpod.decode` v0.2 (format v3 checked with files built from the firmware's own structs; not yet run on a pod). Rest awaiting Pipeline review. Changes in section 12 |
 | **Owner** | Firmware thread (Claude Code, `firmware/`) |
 | **Reviewer** | Pipeline thread (`analysis/`) |
 | **Approver** | Imran |
@@ -47,6 +47,7 @@ If you prefer CSV written directly on the pod, sections 4 and 5 change; sections
 | Pod SD | `/RUNS/RUNnnnn.BIN` | One run (nnnn = run number, 0001 upwards, per pod) | Firmware |
 | Pod SD | `/RUNS/RUNLOG.CSV` | One line per run: counters (section 8) | Firmware |
 | Pod SD | `/RUNS/SYNCLOG.CSV` | One line per transfer attempt (section 8) | Firmware |
+| Pod SD | `/RUNS/BATTLOG.CSV` | Battery once a minute during runs: `file, t_s, vbat_v, soc_pct` (for the battery test T6; added 15 Nov) | Firmware |
 | Pod SD | `/RUNS/SYNCED.TXT` | Files confirmed received (name and CRC-32) | Firmware |
 | Pod SD | `/RUNS/TESTnnnn.BIN` | Dummy files for transfer tests (T5, T7); not runs | Firmware |
 | Laptop or server | `data/raw/pods/<pod_id>/RUNnnnn.BIN` | Byte-identical copy of the run file | `tools/pod_usb_copy.py`, `tools/pod_receiver.py` or the App server |
@@ -80,7 +81,7 @@ All numbers are **little-endian**. Offsets are in bytes from the start of the bl
 | 44 | 2 | uint16 | `start_unix_ms` | **new in v3.** Milliseconds part of the start time (0 to 999) |
 | 46 | 18 | char[18] | `firmware` | e.g. `pod_logger v0.2`, zero padded (v2: 24 bytes at offset 40) |
 
-`pod_id` and `foot` come from the pod's `secrets.h` (`POD_ID`, new `POD_FOOT`). **Assignment (Imran, 13 Nov): `pod1` = right foot, `pod2` = left foot.** Swapping pods between feet means changing one line and re-uploading.
+`pod_id` and `foot` are stored on the board (ESP32 non-volatile memory), set once over USB serial with `setid pod1` or `setid pod2` (foot follows from the ID; `setfoot R|L|U` overrides). They survive firmware updates, so both pods run the same firmware. Fallback for a board never set: `POD_ID` / `POD_FOOT` from `secrets.h`, else `pod` and `U`. **Assignment (Imran, 13 Nov): `pod1` = right foot, `pod2` = left foot.** Swapping pods between feet means changing one line and re-uploading.
 
 ### 4.2 Records (16 bytes each, from offset 64)
 
@@ -128,7 +129,7 @@ The footer's 8-byte magic cannot be confused with a record by accident: a record
 **Time.**
 - `t_us` is the device clock in microseconds. The decoder unwraps the 32-bit roll-over and reports `t_s`, seconds since the first sample.
 - `start_unix` + `start_unix_ms` give the UTC time at `start_micros`, only when `clock_source` = 1 (NTP). Sample UTC time = start time + (sample `t_us` − `start_micros`), both unwrapped.
-- **Planned firmware behaviour (to confirm on hardware):** after every Reset (the pod's wake button), the clock is lost, so the pod tries Wi-Fi and NTP at wake and again just before each recording. **Clock sync is optional, never a blocker (Imran, 13 Nov):** if no known network is in range, the run starts immediately with `clock_source` = 0. Imran's phone hotspot can be added as a second network in `secrets.h` so the pod can also sync when out on a run.
+- **Firmware behaviour (v0.2, to confirm on hardware):** after every Reset (the pod's wake button) the clock is lost. At wake and after each run the pod tries Wi-Fi for at most 8 s (scan, join the strongest known network, DHCP), then NTP for at most 3 s, then uploads unsynced runs, then switches the radio off. It does not try again until the next wake or run. **Clock sync is optional, never a blocker (Imran, 13 Nov, 15 Nov):** with no known network the pod stays idle with `clock_source` = 0, and a short press during the attempt cancels it and starts the run at once. A second network (Imran's phone hotspot) can be set in `secrets.h`. The clock set at wake is kept through later runs until the next Reset; `ntp_age_s` says how old it is.
 - **Alignment rule:** the three jumps at the start and end of every run are the **primary** way to align left and right pods and the heart-rate data. NTP time is a secondary anchor; its accuracy on the pod has not been measured.
 
 ## 6. Samples table (what the Pipeline reads)
@@ -140,7 +141,7 @@ One row per sample, in time order. Parquet by default (`<pod_id>_RUNnnnn.parquet
 | `sample_index` | int | | 0, 1, 2, ... in file order |
 | `t_s` | float | s | Time since the first sample (6 decimal places in CSV) |
 | `t_device_us` | int | µs | Unwrapped device clock, for traceability |
-| `t_utc` | string or null | | ISO 8601 UTC with microseconds, e.g. `2026-11-14T08:31:02.125000Z`; empty when `clock_source` = 0 |
+| `t_utc` | string or null | | ISO 8601 UTC with microseconds, e.g. `2026-11-14T08:31:02.125000Z`; empty when `clock_source` = 0. Computed in integer microseconds: header start time + (sample `t_us` − `start_micros`) |
 | `ax`, `ay`, `az` | float | m/s² | Acceleration, IMU axes (4 decimal places in CSV) |
 | `gx`, `gy`, `gz` | float | rad/s | Angular rate, IMU axes (5 decimal places in CSV) |
 
@@ -185,7 +186,7 @@ One object per run, `<pod_id>_RUNnnnn.meta.json`:
 }
 ```
 
-Values above are an illustration, not data. `complete` is true only when the footer is present, its CRC-32 matches, and its sample count equals the records found. For an incomplete file the `footer` object is `null` and the Pipeline should treat the run as usable but unverified.
+Values above are an illustration, not data. `start_utc` is the UTC time of the **first sample** (microseconds). As implemented, the object also has `partial_record_bytes` (bytes of a cut-off last record that were ignored). `samples_kept_pct` uses the section 8 definition when the footer is valid, else the timestamps. `complete` is true only when the footer is present, its CRC-32 matches, and its sample count equals the records found. For an incomplete file the `footer` object is `null` and the Pipeline should treat the run as usable but unverified.
 
 ## 8. Evaluation counters on the SD card (RQ5)
 
@@ -195,7 +196,9 @@ Values above are an illustration, not data. `complete` is true only when the foo
 
 **`/RUNS/SYNCLOG.CSV`** (new), one line per transfer attempt, because upload time and success happen after the run:
 
-`time_unix, file, bytes, method (usb or wifi), duration_ms, kbps, rssi_dbm (wifi only), http_status (wifi only), result (synced or failed), detail`
+`time_unix, file, bytes, method (usb or wifi), duration_ms, kbps, rssi_dbm (wifi only), http_status (wifi only), result (synced, failed or connected), detail`
+
+As implemented (v0.2): every Wi-Fi attempt also writes one line with `file` = `-`: `result` = `connected` (detail: why, `connect_ms`, NTP ok or fail) or `failed` (detail: why plus `no_known_network`, `scan_timeout`, `connect_timeout` or `aborted`). This measures how often a network was available (RQ5). For USB, `duration_ms` runs from the first block request to the `ack`. `time_unix` is 0 when the clock was not set.
 
 The receiving end (App server, `upload.md`) keeps its own log; the two can be cross-checked by file name and CRC-32.
 
@@ -227,3 +230,15 @@ The receiving end (App server, `upload.md`) keeps its own log; the two can be cr
 4. ~~NTP before every recording~~ **Resolved 13 Nov (Imran):** optional, never a blocker; rely on the jumps when there is no Wi-Fi; phone hotspot as an optional second network.
 5. **Foot-frame rotation and calibration:** Pipeline's job (proposed), or applied in the decoder? Pipeline.
 6. **IMU Y and Z directions in the v4 mount:** to record when v4 is built. CAD thread and Imran.
+
+**Pipeline review of v0.2 (Pipeline thread, 15 Nov; awaiting Imran's approval):**
+
+- **Question 3, answer: keep Parquet by default, CSV on request.** The Pipeline reads both, and also reads the `.BIN` directly through `decode()`. Parquet keeps types, is smaller and loads faster; CSV stays useful for checking by hand.
+- **Question 5, answer: the Pipeline's job; the decoder stays raw.** The foot frame and calibration are already in `analysis/runpod/gait.py` (functional calibration after Falbriard et al. 2018: vertical from standing still, pitch axis by PCA, sign from IMU X to the toe). Gyro bias and accelerometer offsets will also be estimated in the Pipeline from the standing spell before the start jumps, once real pod data shows whether they matter. A raw decoder means any calibration can be redone later without re-decoding.
+- **Sections 4.3, 7 and 12 reviewed:** the Pipeline now takes `complete` and `footer` from the decoder (`readers/pod.py`), and stage 2 reports them with samples lost from the footer (section 8 definition). `start_utc` as the first sample is what the Pipeline needs: it is used as `t_s = 0`. Incomplete or CRC-failed files are read and flagged, as section 9 says. Tested with synthetic v3 files (complete, no footer, bad CRC, BIN vs decoded Parquet giving identical metadata).
+- **One nit for Firmware:** `decode.py` still writes `"contract": "pod-data-file v0.1"` in the metadata JSON (constant `CONTRACT`), while this file is v0.2.
+
+## 12. Changes
+
+- **v0.1, 13 Nov:** first draft (Firmware thread).
+- **v0.2, 15 Nov (Firmware thread, with Imran's 15 Nov decisions):** pod ID and foot stored on the board (`setid`), not only in `secrets.h` (section 4.1); Wi-Fi at wake and after each run, 8 s budget, cancelled by a button press (section 5); `BATTLOG.CSV` added (section 3); `SYNCLOG.CSV` also logs Wi-Fi attempts (section 8); `start_utc` defined as the first sample, `partial_record_bytes` added (section 7). Binary layout unchanged from v0.1 of this contract (format v3). Pipeline review still pending.

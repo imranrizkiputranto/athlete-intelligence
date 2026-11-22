@@ -56,7 +56,8 @@
   const uint8_t PIN_SPI_MISO     = 23;   // IO23
   const uint8_t PIN_SD_CS        = 7;    // IO7: chosen, see docs/decisions.md D3 (TBC on the bench)
   const uint8_t PIN_LED          = 15;   // red LED (LED_BUILTIN)
-  const uint32_t SD_SPI_HZ       = 10000000UL;  // 10 MHz; drop to 4 MHz if T2 fails
+  // const uint32_t SD_SPI_HZ       = 10000000UL;  // 10 MHz; drop to 4 MHz if T2 fails
+  const uint32_t SD_SPI_HZ  = 4000000UL;
   const uint32_t T2_SPEED_BYTES  = 1048576UL;   // 1 MB write-speed test
   const uint16_t IO_BUF_BYTES    = 512;
 #else
