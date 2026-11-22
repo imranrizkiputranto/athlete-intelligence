@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Running Pod Pipeline</title>
 <!--
-  How the Running Pod analysis pipeline (runpod 0.4.2) turns raw sensor files into the
+  How the Running Pod analysis pipeline (runpod 0.5.0) turns raw sensor files into the
   structured JSON the dashboard and the LLM use. Self-contained: no network needed.
   Figures are schematic or illustrative; no personal health data is shown.
   Sources: docs/analysis-design.md (methods, claim ledgers), docs/contracts/analysis-output.md,
@@ -108,7 +108,7 @@
 <div class="wrap">
 
 <header class="hero">
-  <div class="eyebrow">Load-Aware Run Coach · DESE71003 · pipeline 0.4.2</div>
+  <div class="eyebrow">Load-Aware Run Coach · DESE71003 · pipeline 0.5.0</div>
   <h1>How the data analysis pipeline works</h1>
   <p class="lede">The pipeline takes the raw files from a run (two foot pods, a phone and a heart-rate strap) and turns them into one structured JSON file. The dashboard draws from that file, and an LLM writes the runner's summary from a small, checked part of it. This page walks through every step, what it measures and where the method comes from.</p>
   <nav class="toc" aria-label="Contents">
@@ -165,10 +165,11 @@
 </div>
 
 <h2 id="inputs">What goes in</h2>
-<p>The foot pods are the main movement source. The phone runs Sensor Logger: it records the HR strap and its own motion, which acts as a timing reference and as a fallback when a pod fails. Until the pods are finished, the phone is also the only movement source, which is why some foot metrics show as "not measured" on current runs.</p>
+<p>The foot pods are the main movement source. The phone runs Sensor Logger: it records the HR strap and its own motion, which acts as a timing reference and as a fallback when a pod fails. Until the pods are finished, two phones strapped to the feet can stand in for them: each is read as a foot pod, with the phone's own sign convention and orientation taken into account. Runs with only a pocket phone show the foot metrics as "not measured".</p>
 <div class="tablewrap"><table>
   <tr><th>Source</th><th>What it gives</th><th>Role</th></tr>
   <tr><td>Foot pod (ESP32-C6, LSM6DSOX), one per shoe</td><td>Acceleration and rotation rate at 500 Hz, binary file on the pod's flash, decoded to a table</td><td>Main movement source: steps, contact time, foot angles</td></tr>
+  <tr><td>Foot phones (fallback), one per foot</td><td>Sensor Logger at about 100 Hz (acceleration, gravity, rotation rate), phone in an armband on top of the foot</td><td>Stand-in for the pods; contact times flagged as lower resolution</td></tr>
   <tr><td>Phone with Sensor Logger</td><td>Phone acceleration, gravity and rotation; the HR strap's readings; optional GPS</td><td>Clock reference, HR carrier, fallback movement source</td></tr>
   <tr><td>HR strap (via the phone)</td><td>Heart rate about once a second</td><td>Internal load: HR per segment, HR drift</td></tr>
   <tr><td>Run notes (from the App)</td><td>Session type, surface, treadmill speed schedule, RPE, phone position</td><td>Tells the pipeline what the runner intended, so it can find reps and match pace</td></tr>
@@ -200,7 +201,7 @@
   <line class="grid" x1="60" y1="150" x2="860" y2="150"/>
   <text x="54" y="154" text-anchor="end" font-size="11" class="mut">1 g</text>
   <line class="grid" x1="60" y1="205" x2="860" y2="205" stroke-dasharray="4 4"/>
-  <text x="54" y="209" text-anchor="end" font-size="11" class="mut">3 m/s²</text>
+  <text x="54" y="209" text-anchor="end" font-size="11" class="mut">5 m/s²</text>
   <line class="axis" x1="60" y1="20" x2="60" y2="225"/><line class="axis" x1="60" y1="225" x2="860" y2="225"/>
   <text x="460" y="244" text-anchor="middle" font-size="12" class="mut">time (about 4 seconds shown)</text>
   <text x="20" y="120" font-size="12" class="mut" transform="rotate(-90 20 120)" text-anchor="middle">|acceleration|</text>
@@ -216,7 +217,7 @@
     <text x="500" y="56" class="wrm" style="fill:var(--warm)">← three landings, 0.3 to 0.8 s apart</text>
   </g>
 </svg>
-<figcaption>Schematic of the start marker. A jump is a flight phase (acceleration near free fall, below 3 m/s²) followed by a landing peak. A marker is three consecutive jumps after a quiet spell.</figcaption>
+<figcaption>Schematic of the start marker. A jump is a flight phase (acceleration near free fall: below 5 m/s² on the body, below 6 m/s² on a foot, where the airborne dip is shorter because the foot keeps rotating) followed by a landing peak. A marker is three consecutive jumps after a quiet spell.</figcaption>
 </figure>
 
 <p>Detection looks for flight-then-landing cycles rather than just the highest peaks. An earlier version mistook a strong push-off for a landing and missed a soft third landing; checking the raw data on both phone runs exposed this and led to the current rule. The start marker is searched for in the first two minutes and the end marker in the last two, each limited to its own half of the recording.</p>
@@ -372,7 +373,7 @@
 
 <h2 id="trust">Why the numbers can be trusted</h2>
 <div class="grid g2">
-  <div class="tile"><h4>Known-answer tests</h4><p>Synthetic runs with planted values: clock drift recovered within 30 ppm, a planted 0.5 bpm/min HR drift recovered, landing times within 5 ms and contact time within 6 ms, a 20° foot pitch within 0.5° despite gyro bias, a planted 2-minute lag found. 40 automated tests in all.</p></div>
+  <div class="tile"><h4>Known-answer tests</h4><p>Synthetic runs with planted values: clock drift recovered within 30 ppm, a planted 0.5 bpm/min HR drift recovered, landing times within 5 ms and contact time within 6 ms, a 20° foot pitch within 0.5° despite gyro bias, a planted 2-minute lag found; at 100 Hz, a planted 20 ms contact-time rise recovered within 3 ms. 48 automated tests in all.</p></div>
   <div class="tile"><h4>Independent check</h4><p>A separate script, written without the pipeline's code, read the raw phone files and reproduced the pipeline's quality numbers exactly. The same approach confirmed the jump markers on both phone runs.</p></div>
   <div class="tile"><h4>Traceability</h4><p>Each output records the pipeline version, git commit, settings fingerprint and a fingerprint of every input file, so a result can be reproduced or questioned later.</p></div>
   <div class="tile"><h4>Methods from sources read in full</h4><p>Gait events and foot angles from Falbriard 2018 and 2020; asymmetry from Siebers 2021; the HR drift idea from Takayama and Aoyagi 2025. Statistical methods follow Lecture 4: sampling and Nyquist, distributions and skew, spectra, autocorrelation and interpreting cross-correlation.</p></div>
@@ -381,7 +382,7 @@
 <h2 id="limits">Limits, stated plainly</h2>
 <div class="tablewrap"><table>
   <tr><th>Limit</th><th>Effect</th></tr>
-  <tr><td>Stages 5 and 6 for pods are tested on synthetic data only</td><td>Thresholds such as the pod's jump-landing level are placeholders until the first real pod run</td></tr>
+  <tr><td>Stages 5 and 6 for pods are tested on synthetic data and on foot phones only</td><td>Thresholds such as the pod's jump-landing level are placeholders until the first real pod run; phone contact times are lower resolution (about 100 Hz)</td></tr>
   <tr><td>No independent reference for contact time</td><td>Accuracy relies on the published validation, not a check of our own</td></tr>
   <tr><td>Treadmill speed is typed in, not measured</td><td>Matched pace is only as good as the run notes</td></tr>
   <tr><td>Bluetooth delay of the HR strap is unknown</td><td>HR timing is approximate to within that delay</td></tr>
@@ -394,7 +395,7 @@
 <footer>
   <p><strong>Sources read in full.</strong> Falbriard M et al. (2018) <em>Front. Physiol.</em> 9:610, doi:10.3389/fphys.2018.00610 · Falbriard M et al. (2020) <em>Front. Bioeng. Biotechnol.</em> 8:65, doi:10.3389/fbioe.2020.00065 · Siebers HL et al. (2021) <em>BMC Sports Sci. Med. Rehabil.</em> 13:130, doi:10.1186/s13102-021-00355-4 · Takayama F, Aoyagi A (2025) <em>Front. Sports Act. Living</em> 7:1571498, doi:10.3389/fspor.2025.1571498 · Ferri Marini C et al. (2022) <em>PeerJ</em> 10:e13190, doi:10.7717/peerj.13190 · DESE71003 Lecture 4 (data analysis).</p>
   <p>Background knowledge, flagged: the significance band for the cross-correlation uses a standard large-sample approximation (1.96 ÷ √n<sub>eff</sub>), not taken from a source read in this project.</p>
-  <p>Figures are schematic or illustrative; no personal health data is shown. Pipeline <code>runpod 0.4.2</code>, 15 November 2026. Full methods: <a href="pipeline-methods.html">pipeline-methods.html</a>.</p>
+  <p>Figures are schematic or illustrative; no personal health data is shown. Pipeline <code>runpod 0.5.0</code>, 22 November 2026. Full methods: <a href="pipeline-methods.html">pipeline-methods.html</a>.</p>
 </footer>
 
 </div>

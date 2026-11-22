@@ -1,14 +1,15 @@
 # Report notes: data analysis pipeline
 
-*Written by the Pipeline thread (Claude Code), 17 Nov 2026. Read with the full files listed in section 7; this summary is an index, not a substitute.*
+*Written by the Pipeline thread (Claude Code), 17 Nov 2026; updated 22 Nov 2026 for pipeline 0.5.0 (foot phones). Read with the full files listed in section 7; this summary is an index, not a substitute.*
 
 ## 1. Scope and status
 
 - **Owns:** `analysis/` (the `runpod` Python package, its config and tests), the output contract `docs/contracts/analysis-output.md`, the method record `docs/analysis-design.md`, and the two pipeline pages `docs/pipeline-explainer.html` and `docs/pipeline-methods.html`. Firmware owns `analysis/runpod/decode.py` and `docs/contracts/pod-data-file.md`; the App owns storage, the dashboard and the LLM call.
-- **Version (17 Nov):** `runpod` **0.4.2** (`analysis/runpod/__init__.py`). Last pipeline commit `70624de` (0.4.1) plus design-note commits `90683be` and `6ae6b07`. The 0.4.2 change (pod format v3 reader), both HTML pages and design-note section 3 are **not committed**, because the reader depends on Firmware's uncommitted `decode.py` v0.2 in the same checkout.
+- **Version (22 Nov):** `runpod` **0.5.0** (`analysis/runpod/__init__.py`), committed as `f1dec9a` (with 0.4.2, the pod format v3 reader); pages and these notes in `8fb7d67`. Not pushed.
 - **Stages built:** 1 readers, 2 quality, 3 sync, 4 running mask, cadence and segments, 5 gait events and foot angles, 6 metrics, 6c contact time vs HR cross-correlation, 7 findings and `llm_input`; plus `python -m runpod compare` (across-run table). Entry point for the App: `runpod.pipeline.analyse_run(pod_files, hr_files, ...)`.
 - **Runs on phone data today (Sensor Logger, phone in a thigh pocket):** stages 1 to 4, 6 (cadence, heart rate, HR drift, session load) and 7, on two real runs (22 Oct easy, 27 Oct threshold).
-- **Waits for pod data:** stage 5 and every foot metric (contact, stride and swing time, asymmetry, foot-strike and pre-activation angles) and the RQ2 cross-correlation. These are tested on **synthetic** pod data only. Pod 1's first real format-v3 files (RUN0003 to RUN0006, 15 Nov) are bench recordings of 0.2 to 32 s with no running; they have been read and quality-checked, not analysed (section 4).
+- **Runs on foot phones (fallback, 22 Nov):** two iPhone 16 Pro in armbands on the feet, read as left and right pods, plus the HR phone in a thigh pocket. All stages run, including gait events, foot angles, asymmetry and the RQ2 cross-correlation (section 4).
+- **Waits for pod data:** checks of stage 5 on the 500 Hz pods themselves (pod landing threshold, calibration, footer counters on a real run). Pod stage 5 so far: synthetic data and foot phones. Pod 1's first real format-v3 files (RUN0003 to RUN0006, 15 Nov) are bench recordings of 0.2 to 32 s with no running; they have been read and quality-checked, not analysed (section 4).
 
 ## 2. Method summary
 
@@ -16,12 +17,12 @@ All settings live in `analysis/config/pipeline.toml`; its SHA-256 is written int
 
 | Stage | Method | Key parameters (`pipeline.toml`) |
 | :--- | :--- | :--- |
-| 1 Readers | Sensor Logger export (zip or folder) → phone IMU stream (user acceleration + gravity = total acceleration, m/s²) and HR stream; pod `.BIN` (via `decode()`) or decoded Parquet + `.meta.json`. Units checked from the data: median \|gravity\| ≈ 9.81 m/s², and (user + gravity) / uncalibrated ≈ g. Pod v3: `complete`, footer counters and first-sample `start_utc` taken from the decoder | `[units_check]` gravity ± 0.2 m/s², ratio ± 15%; `[input]` max_unzipped_mb 1000 |
+| 1 Readers | Sensor Logger export (zip or folder) → phone IMU stream (user acceleration + gravity = total acceleration, m/s²; on iOS the sign is flipped to the pod convention, +g up) and HR stream, one clock per phone (`phone:<device id>`); a Sensor Logger export can also be a foot pod (`read_sensor_logger_pod`, with the phone axis that points to the toes); pod `.BIN` (via `decode()`) or decoded Parquet + `.meta.json`. Units checked from the data: median \|gravity\| ≈ 9.81 m/s², and (user + gravity) / uncalibrated ≈ g. Pod v3: `complete`, footer counters and first-sample `start_utc` taken from the decoder | `[units_check]` gravity ± 0.2 m/s², ratio ± 15%; `[input]` max_unzipped_mb 1000 |
 | 2 Quality | Measured rate vs nominal, interval spread, gaps and samples lost, clipping (full scale or plateaus at large extremes), flat-lines, HR range; pod footer counters (lost = missed ticks + buffer overflows + I²C errors). Reported, never changes the data | `[quality]` gap_factor 1.5, hr_gap_s 3, rate_tolerance_pct 2, clip 0.99 of full scale, plateau ≥ 3 samples at ≥ 4 g or ≥ 8.7 rad/s, flatline 1 s, HR 30 to 220 bpm |
-| 3 Sync | Three-jump marker at start and end: jump = flight (\|a\| < 3 m/s²) then landing peak; three landings 0.30 to 0.80 s apart after a quiet spell; offset refined by cross-correlation; linear drift (ppm) corrected when both markers exist; HR timed through the phone clock. `t_run_s` = 0 at the first start landing | `[sync]` search_s 120, spacing 0.30 to 0.80 s, quiet_s 1.5, flight_max 3 m/s², landing ≥ 25 m/s² phone / 40 m/s² pod (placeholder), xcorr ±1 s, r ≥ 0.5 |
+| 3 Sync | Three-jump marker at start and end: jump = flight (\|a\| < 5 m/s² on the body; < 6 m/s² for at least 0.02 s on a foot) then landing peak; three landings 0.30 to 0.80 s apart after a quiet spell; offset refined by cross-correlation; linear drift (ppm) corrected when both markers exist; HR timed through the phone clock. `t_run_s` = 0 at the first start landing | `[sync]` search_s 120, spacing 0.30 to 0.80 s, quiet_s 1.5, flight_max 5 m/s² (foot 6, min 0.02 s), landing ≥ 25 m/s² phone / 40 m/s² pod (placeholder), xcorr ±1 s, r ≥ 0.5 |
 | 4 Cadence | Spectral: 20 s windows every 5 s, Hann taper, zero-padded FFT of \|a\|, peak in the step band refined by parabolic interpolation; foot pods search half the band and double the result. Fine running mask: 4 s windows every 1 s | `[cadence]` window 20 s, hop 5 s, band 2.3 to 4 Hz, power ratio ≥ 8, σ ≥ 3 m/s², running fraction ≥ 0.8 |
 | 4 Segmentation | Stops ≥ 10 s; run-notes speed schedule (minutes from start of running) refined to the nearest stop or a least-squares cadence change point; early window 5 min starting 2 min into the first matched segment, late window the last 5 min of the last matched segment ending 15 s early | `[segments]` stop_min_s 10, run_block_min_s 30, boundary_search_s 120, min shift 2 steps/min, cadence match ±3%; `[windows]` settle 2 min, window 5 min, edge trim 15 s |
-| 5 Gait events | After Falbriard et al. 2018: functional calibration (up from standing, pitch axis by PCA, sign from IMU X to the toe); 30 Hz zero-phase low-pass; cycles mid-swing to mid-swing (pitch rate low-passed at 60% of stride frequency); mid-stance = min \|ω\| in 30 to 45% of cycle; IC = k1 (pitch-rate minimum), TC = t5 (first local max of vertical acceleration after t1) | `[gait]` prefilter 30 Hz, stride window 5 s, mid-swing 0.6, mid-stance 0.30 to 0.45, tc_feature t5, contact 100 to 450 ms, stride 0.5 to 1.5 s, validated 10 to 20 km/h |
+| 5 Gait events | After Falbriard et al. 2018: functional calibration (up from standing, pitch axis by PCA, sign from the device's forward axis: pod IMU X, or the phone's `forward_axis`); 30 Hz zero-phase low-pass; cycles mid-swing to mid-swing (pitch rate low-passed at 60% of stride frequency); mid-stance = min \|ω\| in 30 to 45% of cycle; IC = k1 (pitch-rate minimum), TC = t5 (first local max of vertical acceleration after t1); event times interpolated between samples (parabola, background knowledge); stride frequency from the shortest strong autocorrelation lag | `[gait]` prefilter 30 Hz, stride window 5 s, mid-swing 0.6, mid-stance 0.30 to 0.45, tc_feature t5 (also below 200 Hz, caveat `ct_low_rate`), contact 100 to 450 ms, stride 0.5 to 1.5 s, validated 10 to 20 km/h |
 | 5 Contact time | CT = TC − IC per foot; stride = next IC − IC; swing = next IC − TC; medians per segment and window; late-vs-early % change | as above; caveat `ct_known_bias` (about −15 ms, Falbriard 2018 Table 3) |
 | 6 Asymmetry index | Symmetry index (right − left) / mean × 100 (Siebers et al. 2021 Eq. 1) on window medians of contact time; change in percentage points; no threshold | none |
 | 5 Foot angles | MSDI pitch angle (Falbriard et al. 2020), sagittal-plane simplification: flat at each mid-stance, forward and backward integration blended linearly; foot-strike angle at IC (mean ±2 samples), pre-activation angle (last local max before IC); no strike classification | `[gait]` angle_validated_speed_kmh 8 to 16; caveat `msdi_method` |
@@ -51,6 +52,11 @@ All settings live in `analysis/config/pipeline.toml`; its SHA-256 is written int
 | 14 Nov | HR drift = slope, caveat `drift_measure_ours`; 2 min settle kept | Takayama and Aoyagi define the idea but give no formula; Ferri Marini's 7.5 min exclusion served a different purpose | Unflagged definition; 7.5 min settle | `analysis-design.md` s.9 |
 | 14 Nov | Output contract v0.1 treated as in force as built (Imran); changes need Imran's OK and a dated note | App and server already validate against it | Separate approval step | Project log Decisions 14 Nov; contract change log |
 | 15 Nov | Pod reader takes metadata from the decoder's `metadata()`; Pipeline answers to pod contract open questions 3 (Parquet default, CSV on request) and 5 (calibration in the Pipeline, decoder raw), awaiting Imran | BIN and decoded Parquet reach the Pipeline identically; raw decoding lets calibration be redone later | Calibration in the decoder | `pod-data-file.md` s.11; worklog 0.4.2 |
+
+| 22 Nov | Foot phones as a pod fallback: Sensor Logger exports read as left and right pods with a forward axis; one clock per phone (Imran agreed the plan) | Pod soldering delayed; three phones must not share one clock | Converting exports to the pod file format by hand; shin placement (the foot method does not apply to the shin) | Worklog 22 Nov; contract change log 0.5.0; `analysis/README.md` |
+| 22 Nov | Foot jump settings (flight below 6 m/s² for 0.02 s); body threshold 3 → 5 m/s² | On the feet airborne dips last 20 to 50 ms and rarely go below 3 m/s²; the HR phone in a pocket dipped to about 4 m/s². October markers unchanged | Peak picking | `pipeline.toml` comments; worklog 22 Nov |
+| 22 Nov | Event times interpolated between samples; contact times from phones flagged `ct_low_rate` | At 100 Hz medians stuck on the 10 ms grid (169.8, 170.3, 180.3 ms), so changes read as exactly 0 | Means instead of medians only | `gait.py`; worklog 22 Nov |
+| 22 Nov | iOS acceleration flipped to the pod convention in the reader | iOS reports gravity downwards (phones at rest, screen up: z = −0.91 g); unconverted, the foot frame came out upside down and the pitch rate changed sign, which first looked like an odd right-foot gait and led to a wrong "t5 not resolved at 100 Hz" conclusion (corrected the same day) | Switching toe-off to t1 at low rates (tried, then reverted) | Worklog 22 Nov (correction entry); HANDOVER 22 Nov |
 
 **Lecture 4 methods applied** (notes `Masters/Modules/Sensing and IoT/Week 5/SIoT Wk5 Data and Analytics.md`; slides `SIOT_Lecture4_DataAnalytics.pdf`; transcript `Lecture 4_ Data _ Analytics_Captions_English (United Kingdom).md`, line numbers L):
 
@@ -114,7 +120,7 @@ All phone-run values are from the analysis JSONs written by `runpod 0.4.1` (comm
 
 Read through the Pipeline's `read_pod` and `check_stream` on 17 Nov: all four `pod_right`, `pod_complete` true, firmware samples lost 0, no quality caveats (worklog 17 Nov). Clock not set (`clock_source` none). Not analysed further: no running in them.
 
-**Tests:** `analysis/tests/`, 43 of 43 pass (`uv run --with-requirements requirements.txt python -m pytest`, 17 Nov). Known-answer results (project log Tests rows 13 and 14 Nov; worklog):
+**Tests:** `analysis/tests/`, 48 of 48 pass (`uv run --with-requirements requirements.txt python -m pytest`, 22 Nov; 43 on 17 Nov). Known-answer results (project log Tests rows 13 and 14 Nov; worklog):
 
 | Test | Planted | Result |
 | :--- | :--- | :--- |
@@ -126,11 +132,31 @@ Read through the Pipeline's `read_pod` and `check_stream` on 17 Nov: all four `p
 | Cross-correlation | 2 min lag | lag found |
 | Pod v3 reader | complete, no footer, bad CRC; BIN vs Parquet | flags correct, first-sample UTC exact, identical metadata |
 | Findings | one invented number | caught by `unmatched_numbers` |
+| 100 Hz gait (0.5.0) | synthetic foot sensor at 100 Hz, contact rising 214 → 234 ms | no strides dropped; landing-time spread 0.2 ms; rise recovered within 3 ms |
+| Foot jumps (0.5.0) | 30 ms airborne dip to 4.5 m/s² | found on a foot sensor, not on a thigh sensor |
 
 Independent check: a script reading the raw phone CSVs without pipeline code reproduced the quality numbers exactly and confirmed both runs' end markers (worklog 13 Nov, later; project log Tests 13 Nov).
 
 End-to-end through the App (upload and processing times, RQ4 number checks) are the App thread's results: project log Tests rows 14 Nov and the App's report notes.
 
+
+**Foot phones, 22 Nov** (pipeline 0.5.0, commit `f1dec9a`): `data/processed/runs/2026-11-22_2014_foot-run/`, `..._2048_shin-run/`, `..._2008_test-run/` (`*.analysis.json`). Raw exports (read only): `Project/data/raw/22-11-2026/` (Imran). Two iPhone 16 Pro on the feet (left 100.09 Hz, right 99.85 Hz), iPhone 13 in the right thigh pocket with the COROS strap (99.42 Hz; HR 1.00 Hz). All streams: 0 gaps, 0 lost, no clipping caveats.
+
+| Quantity | Foot Run (8 km/h mostly; 7.3 and briefly 9 km/h early) | Shin Run | Where |
+| :--- | :--- | :--- | :--- |
+| Start marker landings (left, right, HR phone) | 6.440, 6.429, 5.919 s on each phone's clock (right aligned by cross-correlation r = 0.86) | 45.381, 45.424, 44.387 s | `sync.markers`, `sync.clocks` |
+| End marker | none (no end jumps) | found on all three; drift right vs left 3 ppm, HR phone vs left 154 ppm | `sync.clocks` |
+| Running | 29.8 min, cadence 169.5 steps/min | 8.0 min, cadence 169.9 steps/min | `metrics` |
+| Strides (valid), TC feature | left 2,516 (2,516), right 2,518 (2,517), t5 | not computed (shin) | `gait` |
+| Contact time | left 356.8 ms, right 333.9 ms | | `contact_time_ms.whole.*` |
+| Late vs early (matched by cadence) | left +0.9% (CI 0.5 to 2.1), right +1.1% (CI 0.4 to 1.9) | windows too short | `contact_time_ms.late_vs_early.*` |
+| Asymmetry | −6.7% early, −6.5% late (right shorter) | | `contact_time_asymmetry.*` |
+| Foot-strike / pre-activation angle | left 11.9° / 18.7°, right 8.8° / 15.7° | | `foot_strike_angle_deg`, `preactivation_angle_deg` |
+| Heart rate | mean 155 bpm; drift 0.18 bpm/min (CI 0.05 to 0.28); late vs early +5.0 bpm (CI 3.2 to 6.8) | mean 160 bpm; drift 0.08 bpm/min (CI −0.84 to 0.22) | `hr_*` |
+| Contact time vs HR | 27 min, n_eff 28.7, band ±0.37, peak r −0.48 at lag 0 (exploratory) | not computed | `relationships` |
+| Processing time | 13.02 s | 4.57 s | `provenance.processing_s` |
+
+Test Run (4.2 min): right-foot marker not found, aligned by UTC; left contact 360.0 ms, right 337.5 ms. Diagnostics reported in the worklog (22 Nov), from scripts not kept in the repo: flight time between feet medians 5 and 22 ms (positive); t5 − t1 IQR 37 to 41 ms (left), 52 to 61 ms (right); neither phone moved in its armband (gravity direction within about 3° over the run). `runs_summary.csv` now has these three runs too.
 ## 5. Figures and tables available or to make
 
 - `docs/pipeline-explainer.html`: overview with seven schematic figures (pipeline flow, three-jump marker, cadence spectrum, segment timeline, pitch rate over one stride with IC/TC, output and LLM boundary). Schematic or illustrative values only.
@@ -141,12 +167,13 @@ End-to-end through the App (upload and processing times, RQ4 number checks) are 
 
 ## 6. Open items (leave as placeholders in the report)
 
+- **Foot phones:** whether the 6.6% left-right contact-time difference is gait or mounting (swap the phones between feet on one run); Foot Run speed-change times unknown (matched by cadence); 8 km/h is below the validated 10 to 20 km/h; no reference for contact time; phone mass may change gait (judgement, not measured).
 - **First real pod run:** calibration on real data, pod jump-landing threshold (`landing_min_ms2_pod` placeholder), whether a foot reads near free fall in a jump, the foot-pod cadence rule, pod-to-phone and left-to-right alignment, gait events and angles on real steps, footer counters on a real run, gyro bias and accelerometer offsets.
 - **RQ2 run:** 30 to 40 min at one treadmill speed, both pods plus HR, jumps at both ends (≥ 15 usable minutes).
 - **No independent reference for contact time:** slow-motion video was dropped (10 Nov decision); RQ1 v0.4 still names 240 fps video. Accuracy rests on Falbriard et al. 2018.
 - **Unconfirmed:** the 27 Oct end-jump marker contradicts Imran's memory of no end jumps (data reading only); HR strap Bluetooth delay unknown; HR settle time of 2 min is background knowledge.
 - **Pending approvals:** pod contract answers to open questions 3 and 5 (Imran).
-- **Commit:** 0.4.2 reader, both HTML pages, design-note section 3, once Firmware commits `decode.py` v0.2.
+- **App:** display text for `ct_low_rate`; clock names in `sync.clocks` are now `phone:<device id>`.
 - **Optional, not built:** JCA foot angles; cardiac cost (HR / speed); flight and step time (need both feet); CI for the asymmetry change.
 
 ## 7. Source index (read these in full)
@@ -160,7 +187,7 @@ End-to-end through the App (upload and processing times, RQ4 number checks) are 
 | `running-pod/docs/contracts/pod-data-file.md` | Pod file format v3 (Firmware); Pipeline review under s.11 |
 | `running-pod/analysis/README.md` | How to run, test and compare |
 | `running-pod/analysis/config/pipeline.toml` | Every setting, with comments giving the reason |
-| `analysis/runpod/readers/sensorlogger.py`, `readers/pod.py`, `readers/archive.py` | Stage 1: Sensor Logger reader and units checks; pod reader; safe zip extraction |
+| `analysis/runpod/readers/sensorlogger.py`, `readers/pod.py`, `readers/archive.py` | Stage 1: Sensor Logger reader, units checks and iOS sign conversion; `read_sensor_logger_pod` (foot phones); pod reader; safe zip extraction |
 | `analysis/runpod/quality.py` | Stage 2: `check_stream` |
 | `analysis/runpod/sync.py` | Stage 3: `find_marker` (flight→landing), `_xcorr_refine`, `synchronise` (offsets, drift) |
 | `analysis/runpod/cadence.py` | Stage 4: `running_mask`, `cadence_series` (spectral cadence) |
@@ -170,10 +197,11 @@ End-to-end through the App (upload and processing times, RQ4 number checks) are 
 | `analysis/runpod/relationships.py` | Stage 6c: `contact_vs_hr`, `lagged_xcorr` |
 | `analysis/runpod/findings.py` | Stage 7: `build_findings`, `build_llm_input`, `numbers_in`, `unmatched_numbers`, caveat texts |
 | `analysis/runpod/pipeline.py`, `compare.py`, `__main__.py` | `analyse_run` entry point; across-run table; command line |
-| `analysis/tests/` | 43 tests: `test_readers`, `test_quality`, `test_stages`, `test_gait`, `test_extras`, `test_pipeline`, `test_archive`; synthetic data builders in `conftest.py` |
-| `data/processed/runs/2026-10-27_0653_threshold-2x15/*.analysis.json` | Sample full output (threshold run) |
+| `analysis/tests/` | 48 tests: `test_readers`, `test_quality`, `test_stages`, `test_gait`, `test_extras`, `test_pipeline`, `test_archive`, `test_phonepods` (foot phones, 0.5.0); synthetic data builders in `conftest.py` |
+| `data/processed/runs/2026-10-27_0653_threshold-2x15/*.analysis.json` | Sample full output (threshold run, phone only) |
+| `data/processed/runs/2026-11-22_2014_foot-run/*.analysis.json` | Sample full output with two foot phones and HR (all stages) |
 | `running-pod/docs/decisions.md` | A1, A3, A4, A8, A9 (App decisions that use the Pipeline); D12 (file v2 with UTC start, sync jumps as alignment) |
-| `running-pod/docs/worklog.md` | Pipeline entries: "2026-11-13 (Pipeline thread)" and "2026-11-13, later" sections; "2026-11-14 (Pipeline thread)"; entries headed **Pipeline 0.4.0**, **0.4.1** (end of the 14 Nov App section), **Pipeline 0.4.2**, **Pipeline methods page**, **Design note section 3** and the 17 Nov pod-file check (end of file) |
+| `running-pod/docs/worklog.md` | Pipeline entries: "2026-11-13 (Pipeline thread)" and "2026-11-13, later" sections; "2026-11-14 (Pipeline thread)"; entries headed **Pipeline 0.4.0**, **0.4.1** (end of the 14 Nov App section), **Pipeline 0.4.2**, **Pipeline methods page**, **Design note section 3**, the 17 Nov pod-file check, and the 22 Nov entries (**Two-phone foot and shin runs**, **Pipeline 0.5.0**, **Correction: the right-foot "problem" was an iOS sign error**) |
 | `Cowork OS/Masters/Modules/Sensing and IoT/Project/00-project-log.md` | Decisions rows 13 Nov (matched pace, whole export, findings wording, design note and contract) and 14 Nov (contract in force); Tests rows 13 Nov (stages 1 to 2; 0.2.0; two end-marker corrections) and 14 Nov (stage 5; 0.4.0); Sources read rows 14 Nov (four papers) |
 | `Cowork OS/Masters/Modules/Sensing and IoT/HANDOVER.md` | Pipeline log lines 13 to 17 Nov |
 | `Week 5/SIoT Wk5 Data and Analytics.md` (and transcript) | Lecture 4 sections cited in section 3 |
@@ -194,8 +222,8 @@ PDFs in `Cowork OS/Masters/Modules/Sensing and IoT/Project/papers/`. Claim ledge
 | DESE71003 Lecture 4 (Week 5) | Statistical and signal methods | Section 3 table above | Slides, transcript and notes |
 | Knapik et al. 1991; Wingo 2015; Zifchock et al. 2008; Shimazu et al. 2020; Błażkiewicz and Wit 2012 | Cited inside the papers above | none | **Not read**: no claims made from them |
 
-**Background knowledge (flagged in code and pages, not for citation as sourced):** an accelerometer at rest reads +g upwards; near-zero \|a\| in free fall; parabolic interpolation of a spectral peak; the moving-block bootstrap and the 60 s block length; n_eff = n(1 − ρxρy)/(1 + ρxρy) and the 1.96/√n_eff band; the 2 min HR settle time. All thresholds tagged "ours" in `pipeline-methods.html` are project choices tuned on the phone runs, not literature values.
+**Background knowledge (flagged in code and pages, not for citation as sourced):** an accelerometer at rest reads +g upwards; near-zero \|a\| in free fall; parabolic interpolation of a spectral peak; the moving-block bootstrap and the 60 s block length; n_eff = n(1 − ρxρy)/(1 + ρxρy) and the 1.96/√n_eff band; the 2 min HR settle time; parabolic interpolation of event times; iOS reporting acceleration with gravity pointing down (checked against the 22 Nov phones at rest). All thresholds tagged "ours" in `pipeline-methods.html` are project choices tuned on the phone runs, not literature values.
 
 ## 9. AI use (for the AI notice)
 
-Claude (this thread, Claude Code) designed and wrote the `runpod` package, its tests, the design note, the output contract and both HTML pages; read the papers above in full from PDFs Imran downloaded; and wrote these notes. Imran ran the sessions, supplied the data and run details (speeds, RPE, phone position), made the decisions marked as his, and reviewed the outputs. The end-marker misreading of 13 Nov was Claude's error, corrected the same day (project log Tests rows).
+Claude (this thread, Claude Code) designed and wrote the `runpod` package, its tests, the design note, the output contract and both HTML pages; read the papers above in full from PDFs Imran downloaded; and wrote these notes. Imran ran the sessions, supplied the data and run details (speeds, RPE, phone position), made the decisions marked as his, and reviewed the outputs. The end-marker misreading of 13 Nov was Claude's error, corrected the same day (project log Tests rows). So was the 22 Nov iOS sign error, which Claude first read as a right-foot gait problem; Imran's question about gait asymmetry prompted the check that found it, and it was corrected the same day (worklog).
