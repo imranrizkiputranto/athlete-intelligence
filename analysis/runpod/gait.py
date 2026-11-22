@@ -67,7 +67,9 @@ def foot_frame(s: Stream, static: tuple[float, float], running: np.ndarray) -> t
     z = vt[0] - (vt[0] @ y) * y
     z /= np.linalg.norm(z)
     x = np.cross(y, z)
-    imu_x = np.array([1.0, 0.0, 0.0])     # mounting convention: IMU X arrow points to the toe
+    # mounting convention: pods have the IMU X arrow to the toe; a foot phone names its own axis
+    # (readers.sensorlogger.read_sensor_logger_pod, e.g. +y when the phone's top points to the toes)
+    imu_x = np.array(s.meta.get("forward_axis_vector", [1.0, 0.0, 0.0]), dtype=float)
     if x @ imu_x < 0:
         z, x = -z, -x
     R = np.vstack([x, y, z])
@@ -77,7 +79,8 @@ def foot_frame(s: Stream, static: tuple[float, float], running: np.ndarray) -> t
     return R, {"static_t_s": [round(static[0], 2), round(static[1], 2)],
                "up_in_sensor_axes": [round(float(v), 3) for v in y],
                "pitch_axis_variance_pct": round(float(100 * sv[0] / sv.sum()), 1),
-               "foot_x_vs_imu_x_deg": round(yaw, 1)}
+               "foot_x_vs_imu_x_deg": round(yaw, 1),
+               "mount_forward_axis": s.meta.get("forward_axis", "+x (IMU X to the toe)")}
 
 
 # ---------------------------------------------------------------- helpers
@@ -92,8 +95,26 @@ def _stride_freq(x: np.ndarray, fs: float, lag_s: tuple[float, float]) -> float 
     lo, hi = int(lag_s[0] * fs), min(int(lag_s[1] * fs), len(ac) - 1)
     if hi <= lo or ac[0] <= 0:
         return None
-    k = lo + int(np.argmax(ac[lo:hi]))
+    # Shortest strong lag, not the global maximum: in a 5 s window the two-stride lag can win,
+    # which halved the frequency and dropped strides (22 Nov right foot). Our choice.
+    pk, _ = find_peaks(ac[lo:hi])
+    if not len(pk):
+        k = lo + int(np.argmax(ac[lo:hi]))
+    else:
+        vals = ac[lo + pk]
+        k = lo + int(pk[np.flatnonzero(vals >= 0.8 * vals.max())[0]])
     return fs / k if ac[k] > 0.3 * ac[0] else None
+
+
+def _parabolic(y: np.ndarray, k: int) -> float:
+    """Sub-sample offset (-0.5..0.5) of the extremum at index k from the parabola through
+    y[k-1], y[k], y[k+1] (standard peak interpolation, background knowledge). At 100 Hz it
+    keeps event times off the 10 ms grid, so medians and changes are not stuck to it."""
+    if k <= 0 or k >= len(y) - 1:
+        return 0.0
+    a, b, c = float(y[k - 1]), float(y[k]), float(y[k + 1])
+    den = a - 2 * b + c
+    return float(np.clip(0.5 * (a - c) / den, -0.5, 0.5)) if den != 0 else 0.0
 
 
 def _zero_cross(x: np.ndarray, sign: str) -> np.ndarray:
@@ -138,6 +159,11 @@ def detect_steps(s: Stream, cfg: Config, running_spans: list[tuple[float, float]
         run_mask |= (t_run >= a) & (t_run <= b)
     if static is None:
         return pd.DataFrame(), {"status": "not_computed", "reason": "no static standing spell for calibration"}
+    tc_feature = g["tc_feature"]
+    if fs < g.get("low_rate_below_hz", 0):
+        # Low-rate sensors (100 Hz foot phones) may use another TC feature (config); t5 is kept by
+        # default: once the iOS acceleration sign was corrected it was resolved on both feet (22 Nov).
+        tc_feature = g.get("tc_feature_low_rate", tc_feature)
     if run_mask.sum() < 10 * fs:
         return pd.DataFrame(), {"status": "not_computed", "reason": "less than 10 s of running"}
     R, calib = foot_frame(s, static, run_mask)
@@ -187,16 +213,20 @@ def detect_steps(s: Stream, cfg: Config, running_spans: list[tuple[float, float]
         av = a_vert[i0 + t1:i0 + z_last + 1]
         pk, _ = find_peaks(av)
         t5 = t1 + int(pk[0]) if len(pk) else None
-        tc = t5 if (g["tc_feature"] == "t5" and t5 is not None) else t1
+        tc = t5 if (tc_feature == "t5" and t5 is not None) else t1
+        d_ic, d_t1 = _parabolic(seg, k1), _parabolic(seg, t1)
+        d_tc = _parabolic(a_vert, i0 + tc) if tc == t5 else d_t1
         rows.append({"i_ic": i0 + k1, "i_tc": i0 + tc, "i_t1": i0 + t1, "i_mid": i0 + mid,
-                     "tc_feature": "t5" if tc == t5 and g["tc_feature"] == "t5" else "t1"})
+                     "f_ic": i0 + k1 + d_ic, "f_tc": i0 + tc + d_tc, "f_t1": i0 + t1 + d_t1,
+                     "tc_feature": "t5" if tc == t5 and tc_feature == "t5" else "t1"})
     if not rows:
         return pd.DataFrame(), {"status": "not_computed", "reason": "no complete gait cycles detected",
                                 "calibration": calib}
     st = pd.DataFrame(rows)
-    st["t_ic"] = t_run[st.i_ic]
-    st["t_tc"] = t_run[st.i_tc]
-    st["t_t1"] = t_run[st.i_t1]
+    idx = np.arange(len(t_run))
+    st["t_ic"] = np.interp(st.f_ic, idx, t_run)        # sub-sample event times
+    st["t_tc"] = np.interp(st.f_tc, idx, t_run)
+    st["t_t1"] = np.interp(st.f_t1, idx, t_run)
     st["contact_ms"] = (st.t_tc - st.t_ic) * 1000
     st["contact_t1_ms"] = (st.t_t1 - st.t_ic) * 1000
     nxt = st.t_ic.shift(-1)
@@ -218,7 +248,9 @@ def detect_steps(s: Stream, cfg: Config, running_spans: list[tuple[float, float]
         preact.append(float(theta[prev_mid + pk[-1]]) if len(pk) else np.nan)
     st["strike_deg"] = strike
     st["preact_deg"] = preact
-    st = st.drop(columns=["i_ic", "i_tc", "i_t1", "i_mid"])
+    st = st.drop(columns=["i_ic", "i_tc", "i_t1", "i_mid", "f_ic", "f_tc", "f_t1"])
+    st.attrs["sample_hz"] = float(fs)
     info = {"status": "ok", "calibration": calib, "steps": int(len(st)), "valid_steps": int(st.valid.sum()),
-            "tc_feature": g["tc_feature"], "mid_swings": len(ms_idx)}
+            "tc_feature": tc_feature, "sample_hz": round(float(fs), 2), "sub_sample_timing": True,
+            "mid_swings": len(ms_idx)}
     return st, info

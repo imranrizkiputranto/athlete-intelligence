@@ -57,7 +57,10 @@ quiet_ratio = 0.5                # quiet = |a| std below this x the run's median
 # are spacing_min_s..spacing_max_s apart, after a quiet spell. Built on flight->landing
 # cycles (13 Nov) because picking the highest peaks mistook a strong push-off for a
 # landing at the end of both phone runs. Landing peaks can be soft (34 m/s^2 on 27 Oct).
-flight_max_ms2 = 3.0
+flight_max_ms2 = 5.0             # raised from 3.0 (22 Nov): the HR phone in a thigh pocket on the
+                                 # 22 Nov foot run dipped only to about 4 m/s^2 in flight
+flight_max_ms2_foot = 6.0        # foot-mounted sensors: airborne dips of 20 to 50 ms, rarely below 3 m/s^2,
+flight_min_s_foot = 0.02         # as the foot keeps rotating (22 Nov foot runs, both feet)
 flight_merge_s = 0.10
 flight_min_s = 0.04
 landing_search_s = 0.25
@@ -118,6 +121,9 @@ stride_lag_s = [0.5, 1.5]        # search range for the stride period (our choic
 midswing_cutoff_frac = 0.6       # mid-swing low-pass at 60% of the stride frequency (p.3)
 midstance_frac = [0.30, 0.45]    # mid-stance = min |omega| in this part of the cycle (p.3)
 tc_feature = "t5"                # "t5" (first local max of A_vert after t1) or "t1" (p.4 Table 1)
+low_rate_below_hz = 200          # below this sample rate (e.g. 100 Hz foot phones): caveat ct_low_rate,
+tc_feature_low_rate = "t5"       # and this TC feature. t5 is resolved at 100 Hz once the iOS acceleration sign is
+                                 # corrected (22 Nov foot runs: t5 - t1 IQR 37 to 41 ms left, 52 to 61 ms right)
 # Calibration: static standing spell (p.2 to 3), found before the start marker.
 static_window_s = 1.0
 static_gyro_max_rads = 0.15      # about 9 deg/s

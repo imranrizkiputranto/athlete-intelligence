@@ -59,7 +59,12 @@ def find_marker(s: Stream, cfg: Config, where: str) -> dict | None:
 
     Jump = flight phase followed by a landing peak; marker = three consecutive jumps with
     landings spacing_min_s..spacing_max_s apart, after a quiet spell (config [sync])."""
-    c = cfg["sync"]
+    c = dict(cfg["sync"])
+    if s.is_foot_mounted:
+        # On the foot the airborne dip is short and shallower than free fall: the foot keeps
+        # rotating in the air (22 Nov foot runs: dips of 20 to 50 ms, rarely below 3 m/s^2).
+        c["flight_max_ms2"] = c.get("flight_max_ms2_foot", c["flight_max_ms2"])
+        c["flight_min_s"] = c.get("flight_min_s_foot", c["flight_min_s"])
     t = s.data["t_s"].to_numpy()
     m = accel_magnitude(s)
     fs = 1 / np.median(np.diff(t))

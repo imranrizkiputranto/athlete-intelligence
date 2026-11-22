@@ -27,6 +27,8 @@ CAVEAT_TEXT = {
     "skewed_distribution": "Some values were skewed, so medians were used.",
     "gaps_present": "Some data is missing (gaps in the recording).",
     "single_run_exploratory": "This is one run, so changes describe this session only.",
+    "ct_low_rate": ("Contact time comes from a phone on the foot sampling at about 100 Hz; the method was validated "
+                    "at 500 Hz with a sensor fixed to the shoe, so compare changes within a run, not absolute values."),
     "ct_known_bias": "Contact time from the pod method reads about 15 ms shorter than a force plate in the validation study; changes between windows at the same speed are less affected than absolute values.",
     "no_independent_reference": "Contact time has not been checked against an independent reference for this runner.",
     "outside_validated_speed": "The matched speed is outside the 10 to 20 km/h range the contact-time method was validated for.",

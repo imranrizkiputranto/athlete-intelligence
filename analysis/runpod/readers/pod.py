@@ -4,8 +4,10 @@ Accepts either the binary run file (RUNnnnn.BIN, decoded with Firmware's
 runpod.decode) or the decoded samples table (.parquet or .csv) with its sibling
 .meta.json, as defined in docs/contracts/pod-data-file.md sections 6 and 7.
 Units: m/s^2 (gravity included) and rad/s, IMU axes, no calibration applied.
+Format v3 files carry a footer (counters, CRC-32): `complete` and `footer` are passed on
+in the stream's meta, where stage 2 (quality.py) reports them for RQ5.
 
-Written by Claude Code (AI), 2026-11-13.
+Written by Claude Code (AI), 2026-11-13; format v3 footer 2026-11-15.
 """
 
 from __future__ import annotations
@@ -32,15 +34,13 @@ def read_pod(path: str | Path, config: Config, *, pod_id: str | None = None, foo
     suffix = path.suffix.lower()
     meta: dict = {}
     if suffix == ".bin":
-        from ..decode import decode, summarise
+        # runpod.decode v0.2 (Firmware): reads format v1 to v3; for v3 it checks the footer and
+        # its CRC-32. metadata() gives the same object as the decoder's .meta.json (contract s.7),
+        # so a BIN and a decoded Parquet file reach the Pipeline with identical metadata.
+        from ..decode import decode, metadata
         header, df = decode(path)
-        meta = {"header": header, "decode_summary": summarise(header, df), "complete": None,
-                "footer": None, "note": "decoded from BIN by runpod.decode; footer not read by this decoder version"}
+        meta = metadata(path, header, df)
         df = df.rename(columns={"t_us": "t_device_us"})
-        pod_id = pod_id or header.get("pod_id") or path.stem
-        foot = foot or header.get("foot")
-        t0 = header.get("start_unix") or 0
-        t0_ns = int(t0 * 1e9) if t0 else None
         files = [path]
     elif suffix in (".parquet", ".csv"):
         df = pd.read_parquet(path) if suffix == ".parquet" else pd.read_csv(path)
@@ -49,14 +49,13 @@ def read_pod(path: str | Path, config: Config, *, pod_id: str | None = None, foo
         if mp.is_file():
             meta = json.loads(mp.read_text())
             files.append(mp)
-        pod_id = pod_id or meta.get("pod_id") or path.stem
-        foot = foot or meta.get("foot")
-        t0_ns = None
-        if meta.get("start_utc"):
-            t0_ns = int(pd.Timestamp(meta["start_utc"]).value)
     else:
         raise ValueError(f"{path}: not a pod run file (.BIN, .parquet or .csv)")
 
+    # start_utc = UTC time of the first sample (contract v0.2 s.7), null when the clock was not set
+    pod_id = pod_id or meta.get("pod_id") or path.stem
+    foot = foot or meta.get("foot")
+    t0_ns = int(pd.Timestamp(meta["start_utc"]).value) if meta.get("start_utc") else None
     foot = (foot or "U").upper()[:1]
     keep = ["t_s"] + [c for c in ("ax", "ay", "az", "gx", "gy", "gz", "t_device_us") if c in df.columns]
     df = df[keep].sort_values("t_s").reset_index(drop=True)

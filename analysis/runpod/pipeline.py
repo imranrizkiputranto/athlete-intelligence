@@ -39,7 +39,7 @@ from .metrics import compute_metrics
 from .quality import check_stream
 from .segments import segment_run
 from .sync import synchronise
-from .readers import is_sensor_logger_export, read_pod, read_sensor_logger
+from .readers import is_sensor_logger_export, read_pod, read_sensor_logger, read_sensor_logger_pod
 from .readers.archive import extract_export
 from .readers.sensorlogger import read_hr_csv
 from .streams import Stream
@@ -162,8 +162,18 @@ def _analyse_run(_tmp: Path, pod_files: list[dict] | None = None, hr_files: list
     exports = list(dict.fromkeys(e.resolve() for e in exports))
 
     streams: list[Stream] = []
-    pods = [read_pod(f["path"], cfg, pod_id=f.get("pod_id"), foot=f.get("foot"),
-                     position=f.get("position")) for f in pod_files]
+    pods = []
+    for i, f in enumerate(pod_files):
+        p = Path(f["path"])
+        if p.suffix.lower() == ".zip":            # a zipped Sensor Logger export from a foot phone
+            archives.append(p)
+            p = extract_export(p, _tmp / f"podzip{i}", max_bytes)
+        if p.is_dir() and is_sensor_logger_export(p):
+            pods.append(read_sensor_logger_pod(p, cfg, foot=f.get("foot") or "U", pod_id=f.get("pod_id"),
+                                               forward_axis=f.get("forward_axis", "+y"),
+                                               position=f.get("position")))
+        else:
+            pods.append(read_pod(p, cfg, pod_id=f.get("pod_id"), foot=f.get("foot"), position=f.get("position")))
     streams += pods
     motion_role = "marker_only" if pods else "movement_fallback"
     export_meta = None

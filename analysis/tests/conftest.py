@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import struct
+import zlib
 import sys
 from pathlib import Path
 
@@ -63,10 +64,11 @@ def make_sensor_logger_export(folder: Path, *, seconds: float = 20.0, hz: float 
     def write(name, **cols):
         pd.DataFrame({"time": time_ns, "seconds_elapsed": t_s, **cols}).to_csv(folder / name, index=False)
 
-    write("Accelerometer.csv", z=uz, y=zeros, x=zeros)
-    write("Gravity.csv", z=grav_z, y=zeros, x=zeros)
+    # iOS convention: gravity points down (a phone face up reads -1 g on z); the reader flips it
+    write("Accelerometer.csv", z=-uz, y=zeros, x=zeros)
+    write("Gravity.csv", z=-grav_z, y=zeros, x=zeros)
     write("Gyroscope.csv", z=zeros, y=2.0 * np.cos(2 * np.pi * 1.4 * t_s), x=zeros)
-    write("AccelerometerUncalibrated.csv", z=(uz + G) / G, y=zeros, x=zeros)
+    write("AccelerometerUncalibrated.csv", z=-(uz + G) / G, y=zeros, x=zeros)
 
     hr_t = 0.5 + np.arange(int(seconds))
     pd.DataFrame({"time": (EPOCH_MS * 1_000_000 + hr_t * 1e9).astype(np.int64), "seconds_elapsed": hr_t,
@@ -86,8 +88,13 @@ def make_sensor_logger_export(folder: Path, *, seconds: float = 20.0, hz: float 
 
 
 def make_pod_bin(path: Path, *, seconds: float = 4.0, hz: int = 500, pod_id: str = "pod1",
-                 drop: slice | None = None, start_micros: int = 4_294_000_000) -> Path:
-    """Write a format-v2 run file (pod-data-file.md section 4) with a micros() wrap inside.
+                 drop: slice | None = None, start_micros: int = 4_294_000_000, version: int = 2,
+                 foot: str = "R", start_unix: int = 0, start_ms: int = 0, footer: bool = True,
+                 missed_ticks: int = 0, corrupt_crc: bool = False) -> Path:
+    """Write a run file (pod-data-file.md section 4) with a micros() wrap inside.
+
+    version 2: pod_logger v0.1 layout. version 3: foot, clock source and start ms in the
+    header, plus (footer=True) a 64-byte footer with counters and the CRC-32 (section 4.3).
 
     Pod lying flat: +1 g on z (2049 counts at 488 ug/LSB), gyro x 143 counts (10.01 deg/s).
     """
@@ -96,8 +103,13 @@ def make_pod_bin(path: Path, *, seconds: float = 4.0, hz: int = 500, pod_id: str
     keep = np.ones(n, bool)
     if drop is not None:
         keep[drop] = False
-    header = struct.pack("<4sHHHHHHIII", b"RPOD", 2, 16, hz, 8330, 488, 7, 70000, start_micros, 0)
-    header += pod_id.encode().ljust(12, b"\0") + b"pod_logger test".ljust(24, b"\0")
+    header = struct.pack("<4sHHHHHHIII", b"RPOD", version, 16, hz, 8330, 488, 7, 70000, start_micros, start_unix)
+    header += pod_id.encode().ljust(12, b"\0")
+    if version == 3:
+        header += foot.encode() + struct.pack("<BHH", 1 if start_unix else 0, 42 if start_unix else 65535, start_ms)
+        header += b"pod_logger test".ljust(18, b"\0")
+    else:
+        header += b"pod_logger test".ljust(24, b"\0")
     assert len(header) == 64
     rec = np.zeros(int(keep.sum()), dtype=[("t_us", "<u4"), ("gx", "<i2"), ("gy", "<i2"), ("gz", "<i2"),
                                             ("ax", "<i2"), ("ay", "<i2"), ("az", "<i2")])
@@ -107,7 +119,15 @@ def make_pod_bin(path: Path, *, seconds: float = 4.0, hz: int = 500, pod_id: str
     rec["az"] = 2049
     rec["ay"] = rng.integers(-3, 4, len(rec))    # sensor noise, as a real IMU at rest has
     rec["gz"] = rng.integers(-2, 3, len(rec))
-    path.write_bytes(header + rec.tobytes())
+    body = header + rec.tobytes()
+    if version == 3 and footer:
+        f = b"RPODEND\0" + struct.pack("<9I", len(rec), missed_ticks, 0, 0, 0, 0, int(seconds * 1000), 0, 6900)
+        f += struct.pack("<5H", 256, 4050, 3980, 920, 865) + bytes([1]) + bytes(5)
+        crc = zlib.crc32(body) & 0xFFFFFFFF
+        f += struct.pack("<I", crc ^ 1 if corrupt_crc else crc)
+        assert len(f) == 64
+        body += f
+    path.write_bytes(body)
     return path
 
 

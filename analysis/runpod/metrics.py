@@ -251,13 +251,20 @@ def compute_gait_metrics(out: list[dict], seg: dict, steps: dict[str, pd.DataFra
         base_cav.append("outside_validated_speed")
     match_cav = (["speed_from_run_notes"] if win.get("matched_by") == "speed"
                  else ["no_speed_matched_by_cadence"] if win else [])
-    method = f"median over valid steps; {GAIT_REF}"
+    low_rate = cfg["gait"].get("low_rate_below_hz", 0)
+    any_low = False
     for side, st in steps.items():
         v = st[st.valid].rename(columns={"t_ic": "t_run_s"})
         if v.empty:
             continue
+        side_low = st.attrs.get("sample_hz", 500.0) < low_rate
+        any_low = any_low or side_low
+        side_cav = base_cav + (["ct_low_rate"] if side_low else [])
+        feat = st["tc_feature"].mode().iat[0] if "tc_feature" in st and len(st) else "t5"
+        method = (f"median over valid steps; {GAIT_REF}; TC feature used: {feat}"
+                  f"{'; sub-sample event times at ' + format(st.attrs['sample_hz'], '.0f') + ' Hz' if side_low else ''}")
         out.append(metric(f"contact_time_ms.whole.{side}", f"Ground contact time, whole run ({side} foot)",
-                          v.contact_ms.median(), "ms", len(v), caveats=base_cav, method=method,
+                          v.contact_ms.median(), "ms", len(v), caveats=side_cav, method=method,
                           contact_t1_ms=_r(v.contact_t1_ms.median(), "ms")))
         out.append(metric(f"stride_time_ms.whole.{side}", f"Stride time, whole run ({side} foot)",
                           v.stride_ms.median(), "ms", int(v.stride_ms.notna().sum()), method=method))
@@ -281,12 +288,14 @@ def compute_gait_metrics(out: list[dict], seg: dict, steps: dict[str, pd.DataFra
                 continue
             w = v[(v.t_run_s >= s_["t_start_s"]) & (v.t_run_s <= s_["t_end_s"] - trim)]
             out.append(metric(f"contact_time_ms.{s_['id']}.{side}", f"Ground contact time, {s_['label']} ({side} foot)",
-                              w.contact_ms.median() if len(w) else None, "ms", len(w), caveats=base_cav, method=method))
+                              w.contact_ms.median() if len(w) else None, "ms", len(w), caveats=side_cav, method=method))
         if win:
             e, l = win["early"], win["late"]
             _diff_metrics(out, "contact_time_ms", f"Ground contact time ({side} foot)", v, "contact_ms", e, l, "ms",
-                          True, base_cav + match_cav, cfg, rng, block_s, skew_limit, "valid steps", side=side)
+                          True, side_cav + match_cav, cfg, rng, block_s, skew_limit, "valid steps", side=side)
 
+    if any_low:
+        base_cav = base_cav + ["ct_low_rate"]
     if {"left", "right"} <= set(steps) and win:
         # left vs right: symmetry index, Siebers et al. 2021 Eq. 1 (p.2), per window
         for nm in ("early", "late"):

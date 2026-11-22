@@ -69,6 +69,7 @@ def read_metadata(folder: Path) -> dict:
         "timezone": str(m["recording timezone"]),
         "standardisation": str(m["standardisation"]),
         "sample_rate_ms": rate_ms,
+        "device_id": str(m.get("device id", "") or ""),
     }
 
 
@@ -99,6 +100,8 @@ def read_sensor_logger(folder: str | Path, config: Config, *, position: str = "u
     meta = read_metadata(folder)
     meta["files"] = inventory(folder)
     t0_ns = meta["recording_epoch_ms"] * 1_000_000
+    # One clock per phone: several exports (two foot phones and an HR phone) must not share one.
+    clock = f"phone:{meta['device_id'][:8]}" if meta.get("device_id") else "phone"
     streams: list[Stream] = []
 
     # ---- Phone motion: total acceleration (gravity included, like the pod), user acceleration, gyro.
@@ -146,13 +149,22 @@ def read_sensor_logger(folder: str | Path, config: Config, *, position: str = "u
             p99 = float(np.percentile(np.sqrt(df.gx**2 + df.gy**2 + df.gz**2), 99))
             checks["gyro_p99_magnitude"] = round(p99, 2)
             checks["gyro_plausibly_rad_s"] = 0.5 < p99 < 40
+        if meta["platform"].lower().startswith("ios"):
+            # iOS reports acceleration with gravity pointing down (a phone lying face up reads about
+            # -1 g on z; 22 Nov foot phones standing still: z = -0.91 g with the screen up). Pods, and
+            # the gait method, use the opposite convention (+g on the axis pointing up), so flip the
+            # sign. Magnitudes (sync, cadence, quality) are unchanged. Android not checked.
+            for c in ("ax", "ay", "az", "ux", "uy", "uz"):
+                if c in df:
+                    df[c] = -df[c]
+            checks["acceleration_sign"] = "negated: iOS gravity-down convention to pod convention (+g up)"
         df = df.sort_values("time").reset_index(drop=True)
         df.insert(0, "t_s", (df["time"] - t0_ns) / 1e9)
         df = df.rename(columns={"time": "t_utc_ns"})
         rate_ms = meta["sample_rate_ms"].get("Accelerometer")
         streams.append(Stream(
             name="phone_imu", kind="imu", data=df, units=units, source="sensor_logger",
-            device=meta["device"], position=position, role=motion_role, clock="phone",
+            device=meta["device"], position=position, role=motion_role, clock=clock,
             nominal_hz=1000 / rate_ms if rate_ms else None, t0_utc_ns=t0_ns, files=files, checks=checks,
             meta={"note": "ax..az = Accelerometer + Gravity (gravity included); ux..uz = gravity removed"}))
 
@@ -166,7 +178,7 @@ def read_sensor_logger(folder: str | Path, config: Config, *, position: str = "u
                            "hr_bpm": hr["heartRate_bpm"].astype(float)}).sort_values("t_s").reset_index(drop=True)
         streams.append(Stream(
             name="hr_strap", kind="hr", data=df, units={"hr_bpm": "bpm"}, source="sensor_logger",
-            device=_strap_name(folder, dev_id), position="strap (as worn)", role="hr", clock="phone",
+            device=_strap_name(folder, dev_id), position="strap (as worn)", role="hr", clock=clock,
             nominal_hz=1.0, t0_utc_ns=t0_ns, files=[p],
             meta={"timing": "phone receive time; Bluetooth latency unknown"}))
 
@@ -179,11 +191,39 @@ def read_sensor_logger(folder: str | Path, config: Config, *, position: str = "u
                                "hr_bpm": w[col].astype(float)}).sort_values("t_s").reset_index(drop=True)
             streams.append(Stream(
                 name="hr_watch", kind="hr", data=df, units={"hr_bpm": "bpm"}, source="sensor_logger",
-                device="Apple Watch", position="wrist", role="hr", clock="phone", nominal_hz=None,
+                device="Apple Watch", position="wrist", role="hr", clock=clock, nominal_hz=None,
                 t0_utc_ns=t0_ns, files=[folder / "HeartRate.csv"]))
 
     return streams, meta
 
+
+FORWARD_AXES = {"+x": (1.0, 0.0, 0.0), "-x": (-1.0, 0.0, 0.0), "+y": (0.0, 1.0, 0.0),
+                "-y": (0.0, -1.0, 0.0), "+z": (0.0, 0.0, 1.0), "-z": (0.0, 0.0, -1.0)}
+
+
+def read_sensor_logger_pod(folder: str | Path, config: Config, *, foot: str, pod_id: str | None = None,
+                           forward_axis: str = "+y", position: str | None = None) -> Stream:
+    """A Sensor Logger export from a phone worn on the foot, read as a foot pod (fallback for the
+    ESP32 pods, 22 Nov runs). Same columns and units as a pod: ax..az total acceleration (m/s^2),
+    gx..gz (rad/s), phone axes. `forward_axis` is the phone axis that points to the toes (the
+    pods' rule "IMU X to the toe" does not hold for a phone; on an iPhone +y runs towards the top
+    edge, so "phone top to the toes" is "+y"); the gait stage uses it to fix the sign of the foot
+    frame. Heart-rate streams in the same export, if any, are ignored here."""
+    side = {"L": "left", "R": "right"}.get((foot or "U").upper()[:1], "unknown")
+    streams, meta = read_sensor_logger(folder, config, position=position or f"{side} foot (phone in armband)",
+                                       motion_role="movement_primary")
+    s = next((x for x in streams if x.kind == "imu"), None)
+    if s is None or not {"ax", "gx"} <= set(s.data.columns):
+        raise ValueError(f"{folder}: a foot phone needs Accelerometer, Gravity and Gyroscope")
+    key = forward_axis.lower().strip()
+    if key not in FORWARD_AXES:
+        raise ValueError(f"forward_axis must be one of {sorted(FORWARD_AXES)}")
+    s.name = f"pod_{side}" if side != "unknown" else f"pod_{pod_id or 'phone'}"
+    s.source = "phone_pod"
+    s.device = f"{meta['device']} ({pod_id or meta.get('device_id', '')[:8]})"
+    s.meta = dict(s.meta) | {"foot": side, "pod_id": pod_id, "forward_axis": key,
+                             "forward_axis_vector": list(FORWARD_AXES[key]), "export": meta}
+    return s
 
 def read_hr_csv(path: str | Path) -> Stream:
     """A lone Sensor Logger HR file (bluetooth-data-hrs-*.csv) without its export folder.
