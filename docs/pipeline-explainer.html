@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Running Pod Pipeline</title>
+<!--
+  How the Running Pod analysis pipeline (runpod 0.4.2) turns raw sensor files into the
+  structured JSON the dashboard and the LLM use. Self-contained: no network needed.
+  Figures are schematic or illustrative; no personal health data is shown.
+  Sources: docs/analysis-design.md (methods, claim ledgers), docs/contracts/analysis-output.md,
+  analysis/config/pipeline.toml.
+  Written by Claude Code (AI), 2026-11-14.
+-->
+<style>
+  :root {
+    --bg: #fbfaf7; --fg: #1d1d1b; --muted: #5e5c57; --card: #ffffff; --line: #dedbd3;
+    --accent: #1f5f8b; --accent-soft: #e3eef6; --warm: #b4572c; --warm-soft: #f8e9e1;
+    --green: #2f7d46; --green-soft: #e6f3ea; --amber: #a86d10; --amber-soft: #fbf0d9;
+    --grey-soft: #efede8; --code-bg: #f1efe9; --plot: #1f5f8b; --plot2: #b4572c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #17181b; --fg: #ececea; --muted: #a7a59f; --card: #202226; --line: #34363c;
+      --accent: #6fb2e3; --accent-soft: #1d2f3d; --warm: #e58a5e; --warm-soft: #3a2519;
+      --green: #6cc08a; --green-soft: #1b3123; --amber: #e0a94a; --amber-soft: #3a2d16;
+      --grey-soft: #26282d; --code-bg: #2a2c31; --plot: #6fb2e3; --plot2: #e58a5e;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #17181b; --fg: #ececea; --muted: #a7a59f; --card: #202226; --line: #34363c;
+    --accent: #6fb2e3; --accent-soft: #1d2f3d; --warm: #e58a5e; --warm-soft: #3a2519;
+    --green: #6cc08a; --green-soft: #1b3123; --amber: #e0a94a; --amber-soft: #3a2d16;
+    --grey-soft: #26282d; --code-bg: #2a2c31; --plot: #6fb2e3; --plot2: #e58a5e;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 32px 16px 80px; }
+  header.hero { border-bottom: 1px solid var(--line); padding-bottom: 20px; margin-bottom: 8px; }
+  .eyebrow { color: var(--accent); font-weight: 600; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }
+  h1 { font-size: 34px; line-height: 1.15; margin: 6px 0 10px; }
+  h2 { font-size: 24px; margin: 48px 0 8px; padding-top: 8px; }
+  h3 { font-size: 18px; margin: 24px 0 6px; }
+  p { margin: 0 0 12px; }
+  .lede { font-size: 18px; color: var(--muted); max-width: 70ch; }
+  .muted { color: var(--muted); }
+  small, .small { font-size: 13px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .88em;
+         background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; font-size: 13px; line-height: 1.5; }
+  pre code { background: none; padding: 0; }
+  a { color: var(--accent); }
+  nav.toc { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 18px 0 0; }
+  nav.toc a { text-decoration: none; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line);
+              border-radius: 999px; color: var(--fg); background: var(--card); }
+  nav.toc a:hover { border-color: var(--accent); color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin: 16px 0; }
+  .grid { display: grid; gap: 12px; }
+  .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 680px) { .g2, .g3 { grid-template-columns: 1fr; } h1 { font-size: 28px; } }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .tile h4 { margin: 0 0 4px; font-size: 15px; }
+  .tile p { margin: 0; font-size: 14px; color: var(--muted); }
+  .note { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+  .warn { border-left: 4px solid var(--amber); background: var(--amber-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+  .ok { border-left: 4px solid var(--green); background: var(--green-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+  .note p:last-child, .warn p:last-child, .ok p:last-child { margin: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 12px 0; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 13px; }
+  .tablewrap { overflow-x: auto; }
+  figure { margin: 18px 0; }
+  figure svg { width: 100%; height: auto; display: block; }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .stage-num { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%;
+               background: var(--accent); color: var(--bg); font-weight: 700; font-size: 14px; margin-right: 8px; vertical-align: 2px; }
+  .pill { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); margin-left: 6px; vertical-align: 3px; }
+  .pill.pod { border-color: var(--warm); color: var(--warm); }
+  .pill.any { border-color: var(--green); color: var(--green); }
+  .src { font-size: 13px; color: var(--muted); }
+  .deep { display: block; font-size: 13px; margin: -2px 0 12px; text-decoration: none; }
+  .deep:hover { text-decoration: underline; }
+  .deeplink { display: inline-block; margin-top: 14px; font-size: 14px; text-decoration: none; padding: 6px 12px; border: 1px solid var(--accent); border-radius: 999px; }
+  footer { margin-top: 56px; border-top: 1px solid var(--line); padding-top: 16px; font-size: 13px; color: var(--muted); }
+  /* SVG text and strokes follow the theme */
+  svg text { fill: var(--fg); font-family: inherit; }
+  svg .mut { fill: var(--muted); }
+  svg .box { fill: var(--card); stroke: var(--line); }
+  svg .boxa { fill: var(--accent-soft); stroke: var(--accent); }
+  svg .boxw { fill: var(--warm-soft); stroke: var(--warm); }
+  svg .boxg { fill: var(--green-soft); stroke: var(--green); }
+  svg .axis { stroke: var(--muted); stroke-width: 1; fill: none; }
+  svg .grid { stroke: var(--line); stroke-width: 1; fill: none; }
+  svg .ln { stroke: var(--plot); stroke-width: 2; fill: none; }
+  svg .ln2 { stroke: var(--plot2); stroke-width: 2; fill: none; }
+  svg .arrow { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+  svg .acc { fill: var(--accent); }
+  svg .wrm { fill: var(--warm); }
+  svg .grn { fill: var(--green); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="eyebrow">Load-Aware Run Coach · DESE71003 · pipeline 0.4.2</div>
+  <h1>How the data analysis pipeline works</h1>
+  <p class="lede">The pipeline takes the raw files from a run (two foot pods, a phone and a heart-rate strap) and turns them into one structured JSON file. The dashboard draws from that file, and an LLM writes the runner's summary from a small, checked part of it. This page walks through every step, what it measures and where the method comes from.</p>
+  <nav class="toc" aria-label="Contents">
+    <a href="#big-picture">Big picture</a><a href="#inputs">Inputs</a><a href="#s1">1 Read</a><a href="#s2">2 Quality</a>
+    <a href="#s3">3 Sync</a><a href="#s4">4 Cadence &amp; segments</a><a href="#s5">5 Gait</a><a href="#s6">6 Metrics</a>
+    <a href="#s7">7 Findings</a><a href="#output">Output &amp; LLM</a><a href="#trust">Why trust it</a><a href="#limits">Limits</a>
+  </nav>
+  <a class="deeplink" href="pipeline-methods.html">Full methods, equations and references →</a>
+</header>
+
+<h2 id="big-picture">The big picture</h2>
+<p>The pipeline runs seven stages in order. Each stage adds something to the run and hands it on. Nothing in it is machine-learned: it uses classical signal processing (filtering, spectra, cross-correlation) and descriptive statistics, so every number can be traced back to a rule and a setting.</p>
+
+<figure>
+<svg viewBox="0 0 880 300" role="img" aria-label="Pipeline flow: raw files go through seven stages to a JSON output used by the dashboard and the LLM">
+  <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="fill:var(--muted)"/></marker></defs>
+  <!-- inputs -->
+  <rect class="boxw" x="10" y="40" width="120" height="44" rx="8"/><text x="70" y="60" text-anchor="middle" font-size="13" font-weight="600">Foot pods ×2</text><text x="70" y="76" text-anchor="middle" font-size="11" class="mut">500 Hz IMU</text>
+  <rect class="boxw" x="10" y="98" width="120" height="44" rx="8"/><text x="70" y="118" text-anchor="middle" font-size="13" font-weight="600">Phone</text><text x="70" y="134" text-anchor="middle" font-size="11" class="mut">Sensor Logger</text>
+  <rect class="boxw" x="10" y="156" width="120" height="44" rx="8"/><text x="70" y="176" text-anchor="middle" font-size="13" font-weight="600">HR strap</text><text x="70" y="192" text-anchor="middle" font-size="11" class="mut">~1 Hz, via phone</text>
+  <rect class="boxw" x="10" y="214" width="120" height="44" rx="8"/><text x="70" y="234" text-anchor="middle" font-size="13" font-weight="600">Run notes</text><text x="70" y="250" text-anchor="middle" font-size="11" class="mut">speeds, RPE</text>
+  <path class="arrow" d="M134,150 L162,150" marker-end="url(#ah)"/>
+  <!-- stages -->
+  <g font-size="12">
+    <rect class="boxa" x="166" y="20" width="150" height="56" rx="8"/><text x="241" y="44" text-anchor="middle" font-weight="600">1 · Read</text><text x="241" y="62" text-anchor="middle" class="mut" font-size="11">files → streams + units</text>
+    <rect class="boxa" x="166" y="92" width="150" height="56" rx="8"/><text x="241" y="116" text-anchor="middle" font-weight="600">2 · Quality</text><text x="241" y="134" text-anchor="middle" class="mut" font-size="11">rate, gaps, clipping</text>
+    <rect class="boxa" x="166" y="164" width="150" height="56" rx="8"/><text x="241" y="188" text-anchor="middle" font-weight="600">3 · Sync</text><text x="241" y="206" text-anchor="middle" class="mut" font-size="11">jump markers, one clock</text>
+    <rect class="boxa" x="346" y="20" width="170" height="56" rx="8"/><text x="431" y="44" text-anchor="middle" font-weight="600">4 · Cadence &amp; segments</text><text x="431" y="62" text-anchor="middle" class="mut" font-size="11">running, reps, windows</text>
+    <rect class="boxa" x="346" y="92" width="170" height="56" rx="8"/><text x="431" y="116" text-anchor="middle" font-weight="600">5 · Gait events</text><text x="431" y="134" text-anchor="middle" class="mut" font-size="11">landing, toe-off, angles</text>
+    <rect class="boxa" x="346" y="164" width="170" height="56" rx="8"/><text x="431" y="188" text-anchor="middle" font-weight="600">6 · Metrics</text><text x="431" y="206" text-anchor="middle" class="mut" font-size="11">values + CIs + caveats</text>
+    <rect class="boxa" x="346" y="236" width="170" height="56" rx="8"/><text x="431" y="260" text-anchor="middle" font-weight="600">7 · Findings</text><text x="431" y="278" text-anchor="middle" class="mut" font-size="11">sentences + LLM block</text>
+  </g>
+  <path class="arrow" d="M241,76 L241,90" marker-end="url(#ah)"/>
+  <path class="arrow" d="M241,148 L241,162" marker-end="url(#ah)"/>
+  <path class="arrow" d="M316,192 C330,192 330,48 344,48" marker-end="url(#ah)"/>
+  <path class="arrow" d="M431,76 L431,90" marker-end="url(#ah)"/>
+  <path class="arrow" d="M431,148 L431,162" marker-end="url(#ah)"/>
+  <path class="arrow" d="M431,220 L431,234" marker-end="url(#ah)"/>
+  <!-- output -->
+  <path class="arrow" d="M518,264 L560,264 L560,150 L578,150" marker-end="url(#ah)"/>
+  <rect class="boxg" x="582" y="110" width="130" height="80" rx="10"/><text x="647" y="140" text-anchor="middle" font-size="14" font-weight="700">analysis.json</text><text x="647" y="160" text-anchor="middle" font-size="11" class="mut">one file per run,</text><text x="647" y="175" text-anchor="middle" font-size="11" class="mut">contract v0.1</text>
+  <path class="arrow" d="M714,135 L748,96" marker-end="url(#ah)"/>
+  <path class="arrow" d="M714,165 L748,204" marker-end="url(#ah)"/>
+  <rect class="box" x="752" y="62" width="118" height="56" rx="8"/><text x="811" y="86" text-anchor="middle" font-size="13" font-weight="600">Dashboard</text><text x="811" y="104" text-anchor="middle" font-size="11" class="mut">full file, figures</text>
+  <rect class="box" x="752" y="182" width="118" height="56" rx="8"/><text x="811" y="206" text-anchor="middle" font-size="13" font-weight="600">LLM</text><text x="811" y="224" text-anchor="middle" font-size="11" class="mut">llm_input only</text>
+</svg>
+<figcaption>The seven stages. Stages 1 to 4 and 6 to 7 work with any movement source; stage 5 needs a foot pod. The App (FastAPI and MongoDB) stores the file and decides what is shown.</figcaption>
+</figure>
+
+<div class="grid g3">
+  <div class="tile"><h4>One entry point</h4><p>The server calls <code>analyse_run(pod_files, hr_files)</code>; a command line (<code>python -m runpod run</code>) does the same locally. A typical run takes a few seconds.</p></div>
+  <div class="tile"><h4>One settings file</h4><p>Every threshold, window and filter lives in <code>pipeline.toml</code>. Its fingerprint (SHA-256) is written into each output, so a result always points to the exact settings behind it.</p></div>
+  <div class="tile"><h4>One output shape</h4><p>The JSON follows an agreed contract, so the App can rely on the field names. Each number is a "metric object" that carries its unit, count, interval, status and caveats.</p></div>
+</div>
+
+<h2 id="inputs">What goes in</h2>
+<p>The foot pods are the main movement source. The phone runs Sensor Logger: it records the HR strap and its own motion, which acts as a timing reference and as a fallback when a pod fails. Until the pods are finished, the phone is also the only movement source, which is why some foot metrics show as "not measured" on current runs.</p>
+<div class="tablewrap"><table>
+  <tr><th>Source</th><th>What it gives</th><th>Role</th></tr>
+  <tr><td>Foot pod (ESP32-C6, LSM6DSOX), one per shoe</td><td>Acceleration and rotation rate at 500 Hz, binary file on the pod's flash, decoded to a table</td><td>Main movement source: steps, contact time, foot angles</td></tr>
+  <tr><td>Phone with Sensor Logger</td><td>Phone acceleration, gravity and rotation; the HR strap's readings; optional GPS</td><td>Clock reference, HR carrier, fallback movement source</td></tr>
+  <tr><td>HR strap (via the phone)</td><td>Heart rate about once a second</td><td>Internal load: HR per segment, HR drift</td></tr>
+  <tr><td>Run notes (from the App)</td><td>Session type, surface, treadmill speed schedule, RPE, phone position</td><td>Tells the pipeline what the runner intended, so it can find reps and match pace</td></tr>
+</table></div>
+<p class="small muted">The App uploads the whole Sensor Logger export (as a zip). The pipeline unpacks it safely: it refuses archives with unsafe paths or an unreasonable unzipped size.</p>
+
+<h2 id="s1"><span class="stage-num">1</span>Read the files <span class="pill any">any source</span></h2>
+<a class="deep" href="pipeline-methods.html#s1">Full detail: equations, settings and sources →</a>
+<p>Each file becomes a "stream": a table of samples with a time column, plus a label saying what it is, its units, where it was worn and which clock it was timed by. The reader also checks units from the data itself rather than trusting file names. For example, the phone's gravity file must average close to 9.81 m/s², and the ratio between its calibrated and uncalibrated acceleration files must be close to g, which confirms one is in m/s² and the other in g.</p>
+
+<h2 id="s2"><span class="stage-num">2</span>Check data quality <span class="pill any">any source</span></h2>
+<a class="deep" href="pipeline-methods.html#s2">Full detail: equations, settings and sources →</a>
+<p>Before anything is measured, every stream is checked. The results go into the output's <code>quality</code> section, which also feeds the reliability research question (RQ5).</p>
+<div class="grid g3">
+  <div class="tile"><h4>Sample rate</h4><p>Is the measured rate within 2% of the nominal rate?</p></div>
+  <div class="tile"><h4>Gaps</h4><p>Intervals longer than 1.5 × the usual one; HR gaps only when over 3 s.</p></div>
+  <div class="tile"><h4>Clipping</h4><p>Samples at the sensor's full scale, or stuck at a large extreme value.</p></div>
+  <div class="tile"><h4>Flat lines</h4><p>All channels frozen for a second or more.</p></div>
+  <div class="tile"><h4>Plausible HR</h4><p>Heart rate between 30 and 220 bpm.</p></div>
+  <div class="tile"><h4>Units</h4><p>The checks from stage 1, recorded so they can be audited.</p></div>
+</div>
+
+<h2 id="s3"><span class="stage-num">3</span>Put everything on one clock <span class="pill any">any source</span></h2>
+<a class="deep" href="pipeline-methods.html#s3">Full detail: equations, settings and sources →</a>
+<p>Each device has its own clock, and small clocks drift apart over a run. To line them up, the runner stands still and then does three jumps at the start and at the end. Every device that moves sees the same three landings, so they act like a clapperboard on a film set.</p>
+
+<figure>
+<svg viewBox="0 0 880 250" role="img" aria-label="Acceleration magnitude around the three-jump marker: a quiet spell, then three flight phases near zero followed by landing peaks">
+  <line class="grid" x1="60" y1="150" x2="860" y2="150"/>
+  <text x="54" y="154" text-anchor="end" font-size="11" class="mut">1 g</text>
+  <line class="grid" x1="60" y1="205" x2="860" y2="205" stroke-dasharray="4 4"/>
+  <text x="54" y="209" text-anchor="end" font-size="11" class="mut">3 m/s²</text>
+  <line class="axis" x1="60" y1="20" x2="60" y2="225"/><line class="axis" x1="60" y1="225" x2="860" y2="225"/>
+  <text x="460" y="244" text-anchor="middle" font-size="12" class="mut">time (about 4 seconds shown)</text>
+  <text x="20" y="120" font-size="12" class="mut" transform="rotate(-90 20 120)" text-anchor="middle">|acceleration|</text>
+  <!-- quiet, then 3 jumps: push-off up, flight ~0, landing spike -->
+  <path class="ln" d="M60,150 L90,149 L120,151 L150,150 L180,149 L210,151 L240,150 L270,150
+     L285,120 L295,140 L300,215 L318,216 L322,40 L330,120 L340,160 L352,138
+     L362,215 L382,216 L386,52 L394,125 L404,158 L416,138
+     L426,214 L446,216 L450,70 L458,128 L470,160 L490,148 L520,151 L560,150 L600,149 L640,151 L680,150 L720,150 L760,149 L800,150 L860,150"/>
+  <rect x="60" y="22" width="215" height="18" rx="4" class="boxg"/><text x="167" y="35" text-anchor="middle" font-size="11">quiet spell (standing still)</text>
+  <g font-size="11">
+    <text x="500" y="200" class="mut">dips to near zero = flight phases</text>
+    <circle cx="322" cy="40" r="5" class="wrm"/><circle cx="386" cy="52" r="5" class="wrm"/><circle cx="450" cy="70" r="5" class="wrm"/>
+    <text x="500" y="56" class="wrm" style="fill:var(--warm)">← three landings, 0.3 to 0.8 s apart</text>
+  </g>
+</svg>
+<figcaption>Schematic of the start marker. A jump is a flight phase (acceleration near free fall, below 3 m/s²) followed by a landing peak. A marker is three consecutive jumps after a quiet spell.</figcaption>
+</figure>
+
+<p>Detection looks for flight-then-landing cycles rather than just the highest peaks. An earlier version mistook a strong push-off for a landing and missed a soft third landing; checking the raw data on both phone runs exposed this and led to the current rule. The start marker is searched for in the first two minutes and the end marker in the last two, each limited to its own half of the recording.</p>
+<div class="grid g2">
+  <div class="tile"><h4>Offset</h4><p>The start marker gives each device's offset from the reference clock, refined by cross-correlating the acceleration traces around the jumps.</p></div>
+  <div class="tile"><h4>Drift</h4><p>With both markers, the pipeline also corrects linear drift between clocks (reported in parts per million). With only a start marker it aligns at the start and says drift was not corrected.</p></div>
+</div>
+<p class="small muted">Heart rate has no marker of its own (the strap is too slow to see jumps), so it is timed through the phone, which records both. After this stage every stream has a shared time column, <code>t_run_s</code>, which is zero at the first start landing.</p>
+
+<h2 id="s4"><span class="stage-num">4</span>Find the running, the cadence and the segments <span class="pill any">any source</span></h2>
+<a class="deep" href="pipeline-methods.html#s4">Full detail: equations, settings and sources →</a>
+<h3>Cadence from the spectrum</h3>
+<p>Running is periodic, so step rate shows up as a peak in the frequency spectrum of the acceleration. The pipeline looks at 20-second windows every 5 seconds, finds the strongest peak between 2.3 and 4 Hz (138 to 240 steps/min) and refines it between frequency bins. A window counts as running only if the peak clearly stands out from the background. A finer pass with 4-second windows catches short stops and walking that the longer windows would blur. A foot pod sees one cycle per stride (two steps), so its band is halved and the result doubled.</p>
+
+<figure>
+<svg viewBox="0 0 880 230" role="img" aria-label="Spectrum of a 20 second window with a clear peak inside the 2.3 to 4 Hz step band">
+  <rect x="244" y="20" width="136" height="175" style="fill:var(--accent-soft)"/>
+  <text x="312" y="36" text-anchor="middle" font-size="12" class="mut">step band 2.3 to 4 Hz</text>
+  <line class="axis" x1="60" y1="20" x2="60" y2="195"/><line class="axis" x1="60" y1="195" x2="860" y2="195"/>
+  <g font-size="11"><text x="60" y="212" text-anchor="middle" class="mut">0</text><text x="180" y="212" text-anchor="middle" class="mut">1.5</text><text x="244" y="212" text-anchor="middle" class="mut">2.3</text><text x="380" y="212" text-anchor="middle" class="mut">4</text><text x="540" y="212" text-anchor="middle" class="mut">6</text><text x="700" y="212" text-anchor="middle" class="mut">8</text><text x="860" y="212" text-anchor="end" class="mut">10 Hz</text></g>
+  <text x="20" y="110" font-size="12" class="mut" transform="rotate(-90 20 110)" text-anchor="middle">power</text>
+  <path class="ln" d="M60,180 L100,178 L140,174 L180,170 L220,176 L250,172 L270,160 L284,120 L294,48 L304,118 L320,166 L360,176 L420,178 L470,174 L500,160 L516,138 L527,126 L538,138 L556,164 L600,178 L660,182 L720,180 L780,186 L860,188"/>
+  <circle cx="294" cy="48" r="5" class="wrm"/>
+  <text x="302" y="60" font-size="12" style="fill:var(--warm)">peak ≈ 2.9 Hz → ≈ 175 steps/min</text>
+  <text x="545" y="120" font-size="11" class="mut">second harmonic (outside band, ignored)</text>
+</svg>
+<figcaption>Illustrative spectrum for one window of phone data. Cadence = peak frequency × 60 for a phone or a waist sensor; × 120 for a foot pod.</figcaption>
+</figure>
+
+<h3>Segments and early vs late windows</h3>
+<p>The run notes give the planned speeds, for example "warm-up at 7.2 km/h, 15 min at 10.9 km/h, 3 min recovery, 15 min at 10.9 km/h". The pipeline lays that schedule over the measured running and snaps each boundary to the nearest real stop or cadence change. Each detected stop is used by one boundary only.</p>
+<p>To ask "did anything change as the run went on?", it compares two windows at the same pace, so speed differences can't explain the change. The early window is 5 minutes, starting 2 minutes into the first segment at the most common speed (letting HR settle). The late window is the last 5 minutes of the last segment at that speed, with the final 15 seconds left out because boundaries are only accurate to about ±10 s.</p>
+
+<figure>
+<svg viewBox="0 0 880 170" role="img" aria-label="Timeline of a two by fifteen minute threshold session with early and late windows in the two reps">
+  <g font-size="12">
+    <rect x="40" y="50" width="150" height="40" rx="6" class="box"/><text x="115" y="75" text-anchor="middle">warm-up · 7.2</text>
+    <rect x="192" y="50" width="300" height="40" rx="6" class="boxa"/><text x="342" y="75" text-anchor="middle">rep 1 · 10.9 km/h</text>
+    <rect x="494" y="50" width="60" height="40" rx="6" class="box"/><text x="524" y="75" text-anchor="middle" font-size="11">rec.</text>
+    <rect x="556" y="50" width="300" height="40" rx="6" class="boxa"/><text x="706" y="75" text-anchor="middle">rep 2 · 10.9 km/h</text>
+  </g>
+  <rect x="232" y="100" width="100" height="18" rx="4" class="boxg"/><text x="282" y="113" text-anchor="middle" font-size="11">early (5 min)</text>
+  <line class="arrow" x1="192" y1="128" x2="232" y2="128"/><text x="212" y="145" text-anchor="middle" font-size="11" class="mut">settle 2 min</text>
+  <rect x="751" y="100" width="100" height="18" rx="4" class="boxg"/><text x="801" y="113" text-anchor="middle" font-size="11">late (5 min)</text>
+  <text x="853" y="145" text-anchor="end" font-size="11" class="mut">last 15 s left out</text>
+  <text x="40" y="30" font-size="12" class="mut">minutes from the start marker →</text>
+</svg>
+<figcaption>Schematic of a 2 × 15 min threshold session. Matched pace here means 10.9 km/h, taken from the run notes because the treadmill speed isn't measured. Without speeds, the pipeline falls back to matching cadence within ±3% and says so.</figcaption>
+</figure>
+
+<h2 id="s5"><span class="stage-num">5</span>Find each step's events <span class="pill pod">foot pod only</span></h2>
+<a class="deep" href="pipeline-methods.html#s5b">Full detail: equations, settings and sources →</a>
+<p>This stage follows Falbriard et al. (2018), a published and validated method for a single foot-mounted IMU. First the pod's axes are aligned with the foot: the vertical comes from a short spell of standing still before the jumps, and the forward-backward pitch axis from the dominant rotation while running (principal component analysis). Then each step is found from the pitch rate, the speed at which the foot tilts forwards or backwards.</p>
+
+<figure>
+<svg viewBox="0 -6 880 266" role="img" aria-label="Pitch angular velocity over one stride with initial contact, mid-stance, toe-off and mid-swing marked">
+  <line class="grid" x1="60" y1="130" x2="860" y2="130"/>
+  <line class="axis" x1="60" y1="20" x2="60" y2="230"/><line class="axis" x1="60" y1="230" x2="860" y2="230"/>
+  <text x="20" y="125" font-size="12" class="mut" transform="rotate(-90 20 125)" text-anchor="middle">pitch rate</text>
+  <text x="460" y="252" text-anchor="middle" font-size="12" class="mut">one stride (about 0.7 s)</text>
+  <rect x="190" y="22" width="170" height="206" style="fill:var(--warm-soft)"/>
+  <text x="275" y="38" text-anchor="middle" font-size="12" style="fill:var(--warm)">ground contact</text>
+  <path class="ln" d="M60,90 C90,60 120,60 150,110 C165,140 175,190 190,210 C205,220 215,150 240,128 C270,118 300,135 330,140 C345,142 352,120 360,70 C372,30 400,40 430,60 C470,90 520,40 580,32 C640,26 700,70 740,100 C770,120 790,150 820,190 L860,205"/>
+  <g font-size="12">
+    <circle cx="190" cy="210" r="5" class="wrm"/><text x="196" y="226" style="fill:var(--warm)">IC: landing</text>
+    <circle cx="275" cy="131" r="5" class="grn"/><text x="268" y="160" text-anchor="middle" style="fill:var(--green)">mid-stance</text>
+    <circle cx="360" cy="70" r="5" class="wrm"/><text x="372" y="96" style="fill:var(--warm)">TC: toe-off</text>
+    <circle cx="580" cy="32" r="5" class="acc"/><text x="570" y="18" text-anchor="end" style="fill:var(--accent)">mid-swing (anchors each cycle)</text>
+  </g>
+</svg>
+<figcaption>Schematic pitch rate over one stride. Initial contact (IC) is the sharp minimum after the swing; mid-stance is the moment the foot rotates least; toe-off (TC) is found from the vertical acceleration. Contact time = TC − IC.</figcaption>
+</figure>
+
+<div class="tablewrap"><table>
+  <tr><th>Step</th><th>Rule (Falbriard 2018)</th><th>Setting</th></tr>
+  <tr><td>Clean the signal</td><td>Low-pass filter acceleration and rotation</td><td>30 Hz, zero-phase (zero-phase is our choice)</td></tr>
+  <tr><td>Find each stride</td><td>Stride frequency from autocorrelation; mid-swing from a heavily smoothed pitch rate</td><td>5 s windows; smoothing at 60% of stride frequency</td></tr>
+  <tr><td>Initial contact</td><td>Pitch-rate minimum before the stance</td><td>The paper's "k1"</td></tr>
+  <tr><td>Mid-stance</td><td>Minimum of total rotation rate</td><td>Searched in 30 to 45% of the cycle</td></tr>
+  <tr><td>Toe-off</td><td>First local maximum of vertical acceleration after an earlier landmark</td><td>The paper's "t5"</td></tr>
+  <tr><td>Sanity check</td><td>Drop implausible steps</td><td>Contact 100 to 450 ms, stride 0.5 to 1.5 s (our choice)</td></tr>
+</table></div>
+
+<h3>Foot angles</h3>
+<p>Adding up the pitch rate over time gives the foot's angle, but small sensor errors accumulate. The pipeline uses the simpler of the two methods in Falbriard et al. (2020), called MSDI: it assumes the back of the foot is flat at each mid-stance, resets the angle there, and blends forward and backward integration between mid-stances. It reports the <strong>foot-strike angle</strong> (at landing) and the <strong>pre-activation angle</strong> (the foot's tilt just before landing).</p>
+<div class="warn"><p><strong>Known accuracy.</strong> Contact time from this method reads about 15 ms shorter than a force plate (Falbriard 2018), and the MSDI strike angle reads about 3.7° high (Falbriard 2020, Table 1). The authors advise against using MSDI to classify strike type, so the pipeline doesn't. Both methods were validated on a level treadmill, contact time at 10 to 20 km/h and angles at 8 to 16 km/h; outside those speeds the output carries a caveat. The more accurate JCA method from the same paper isn't built, because it needs a 3D optimisation we can't check without motion capture.</p></div>
+
+<h2 id="s6"><span class="stage-num">6</span>Turn events into metrics <span class="pill any">any source</span> <span class="pill pod">some pod only</span></h2>
+<a class="deep" href="pipeline-methods.html#s6">Full detail: equations, settings and sources →</a>
+<p>Each metric is computed for the whole run, per segment, and for the early and late windows, then as a late-vs-early change. Every metric is a small object, so the dashboard and the LLM always see a number together with what it means and how far to trust it.</p>
+<pre><code>{
+  "id": "contact_time_ms.late_vs_early.left",
+  "label": "Ground contact time change, late vs early (left foot)",
+  "value": 4.1,  "unit": "%",  "n": 1450,
+  "ci95": [2.6, 5.7],
+  "status": "caveat",
+  "caveats": ["ct_known_bias", "speed_from_run_notes"],
+  "method": "median per window; moving-block bootstrap 95% CI (60 s blocks)"
+}</code></pre>
+<p class="small muted">Illustrative values (from a synthetic test, not a real run). <code>status</code> is one of <code>ok</code>, <code>caveat</code> (usable, read the caveats), <code>not_valid</code> (this source can't measure it, such as contact time from a phone in a pocket) or <code>not_computed</code> (not enough data).</p>
+
+<div class="tablewrap"><table>
+  <tr><th>Metric</th><th>How it is defined</th><th>Needs</th></tr>
+  <tr><td>Cadence</td><td>Median of the spectral cadence series (steps/min)</td><td>Any movement source</td></tr>
+  <tr><td>Heart rate</td><td>Mean and maximum per segment and window</td><td>HR strap</td></tr>
+  <tr><td>HR drift</td><td>Slope of HR over time within a steady segment, after the 2 min settle (bpm/min). The idea, HR rising while speed stays constant, is from Takayama and Aoyagi (2025); the slope is this project's own measure of it</td><td>HR strap</td></tr>
+  <tr><td>Contact, stride and swing time</td><td>Median per foot per window (ms)</td><td>Foot pods</td></tr>
+  <tr><td>Asymmetry</td><td>Symmetry index (right − left) ÷ mean × 100, Siebers et al. (2021) Eq. 1. No "clinically significant" threshold is applied</td><td>Two pods</td></tr>
+  <tr><td>Foot-strike and pre-activation angle</td><td>MSDI pitch at landing and just before (degrees)</td><td>Foot pods</td></tr>
+  <tr><td>Session load</td><td>RPE × minutes (arbitrary units)</td><td>Run notes</td></tr>
+</table></div>
+
+<h3>Honest uncertainty</h3>
+<p>Successive seconds of a run are not independent: a high heart rate now means a high heart rate in the next second. Treating thousands of samples as independent would make intervals far too narrow. The pipeline therefore uses a <strong>moving-block bootstrap</strong>: it resamples whole 60-second blocks, 2,000 times, and reads the 95% interval from the spread. It also checks each window's skew; if the distribution is lopsided, it reports the median instead of the mean and says so.</p>
+
+<h3>A relationship, not a cause</h3>
+<p>For research question 2, the pipeline asks whether contact time and heart rate move together within a run. It takes one value per minute in the longest steady segment, removes each series' linear trend (both tend to rise in a hard run, which alone would fake a correlation) and correlates them at lags of up to ±5 minutes. A peak only counts if it clears a significance band widened for autocorrelation. It needs at least 15 usable minutes, so it reports "not computed" for a 2 × 15 min session, and any result is worded as an association, not a cause.</p>
+
+<h2 id="s7"><span class="stage-num">7</span>Write findings and the LLM's input <span class="pill any">any source</span></h2>
+<a class="deep" href="pipeline-methods.html#s7">Full detail: equations, settings and sources →</a>
+<p>The pipeline writes the first version of the findings itself, from fixed rules: short sentences such as "Heart rate rose by 0.3 bpm per minute during rep 1." Each sentence lists the metric IDs it uses. Near-zero changes are worded as "about the same" rather than as a tiny rise or fall. The findings are ordered contact time first, then asymmetry, heart rate, HR drift and cadence.</p>
+<p>It then builds <code>llm_input</code>, a small block with the findings, only the metrics those findings cite, the caveats in plain English, a list of what wasn't measured, and the rules the LLM must follow.</p>
+
+<h2 id="output">The output, and what the LLM sees</h2>
+<figure>
+<svg viewBox="0 0 880 300" role="img" aria-label="The analysis JSON contains many sections; only the llm_input block is sent to the LLM, and every number in the LLM's text is checked against it">
+  <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--muted)"/></marker></defs>
+  <rect class="box" x="20" y="20" width="400" height="260" rx="12"/>
+  <text x="40" y="46" font-size="14" font-weight="700">analysis.json</text>
+  <g font-size="12">
+    <rect class="boxa" x="40" y="60" width="170" height="26" rx="5"/><text x="50" y="78">provenance · run · sources</text>
+    <rect class="boxa" x="40" y="92" width="170" height="26" rx="5"/><text x="50" y="110">quality · sync</text>
+    <rect class="boxa" x="40" y="124" width="170" height="26" rx="5"/><text x="50" y="142">gait · segments</text>
+    <rect class="boxa" x="40" y="156" width="170" height="26" rx="5"/><text x="50" y="174">metrics · relationships</text>
+    <rect class="boxa" x="40" y="188" width="170" height="26" rx="5"/><text x="50" y="206">findings · caveats</text>
+    <rect class="boxa" x="40" y="220" width="170" height="26" rx="5"/><text x="50" y="238">figures (time series)</text>
+    <rect class="boxg" x="228" y="124" width="172" height="90" rx="8"/>
+    <text x="314" y="150" text-anchor="middle" font-weight="700">llm_input</text>
+    <text x="314" y="170" text-anchor="middle" class="mut" font-size="11">findings, cited metrics,</text>
+    <text x="314" y="185" text-anchor="middle" class="mut" font-size="11">caveats, not measured,</text>
+    <text x="314" y="200" text-anchor="middle" class="mut" font-size="11">rules · ~7,000 characters</text>
+  </g>
+  <path class="arrow" d="M402,168 L490,168" marker-end="url(#ah2)"/>
+  <rect class="box" x="494" y="138" width="130" height="60" rx="8"/><text x="559" y="164" text-anchor="middle" font-size="13" font-weight="600">LLM</text><text x="559" y="182" text-anchor="middle" font-size="11" class="mut">refines wording</text>
+  <path class="arrow" d="M626,168 L690,168" marker-end="url(#ah2)"/>
+  <rect class="boxw" x="694" y="128" width="170" height="80" rx="8"/><text x="779" y="152" text-anchor="middle" font-size="13" font-weight="600">Number check</text><text x="779" y="170" text-anchor="middle" font-size="11" class="mut">every number in the text</text><text x="779" y="185" text-anchor="middle" font-size="11" class="mut">must appear in llm_input</text>
+  <text x="559" y="236" text-anchor="middle" font-size="11" class="mut">no raw samples, per-minute series,</text>
+  <text x="559" y="251" text-anchor="middle" font-size="11" class="mut">device IDs or clock times leave the App</text>
+</svg>
+<figcaption>The dashboard uses the whole file; the LLM gets only <code>llm_input</code>. The App keeps both the pipeline's and the LLM's versions of the findings so they can be compared (RQ4).</figcaption>
+</figure>
+<p>The LLM may reorder, simplify and connect the findings for the runner, but it may not add, change or round numbers, or add causes. Afterwards, every number in its text is matched against <code>llm_input</code>; anything not found there is counted as an invented claim. That check is the basis of the accuracy research question (RQ4).</p>
+
+<h2 id="trust">Why the numbers can be trusted</h2>
+<div class="grid g2">
+  <div class="tile"><h4>Known-answer tests</h4><p>Synthetic runs with planted values: clock drift recovered within 30 ppm, a planted 0.5 bpm/min HR drift recovered, landing times within 5 ms and contact time within 6 ms, a 20° foot pitch within 0.5° despite gyro bias, a planted 2-minute lag found. 40 automated tests in all.</p></div>
+  <div class="tile"><h4>Independent check</h4><p>A separate script, written without the pipeline's code, read the raw phone files and reproduced the pipeline's quality numbers exactly. The same approach confirmed the jump markers on both phone runs.</p></div>
+  <div class="tile"><h4>Traceability</h4><p>Each output records the pipeline version, git commit, settings fingerprint and a fingerprint of every input file, so a result can be reproduced or questioned later.</p></div>
+  <div class="tile"><h4>Methods from sources read in full</h4><p>Gait events and foot angles from Falbriard 2018 and 2020; asymmetry from Siebers 2021; the HR drift idea from Takayama and Aoyagi 2025. Statistical methods follow Lecture 4: sampling and Nyquist, distributions and skew, spectra, autocorrelation and interpreting cross-correlation.</p></div>
+</div>
+
+<h2 id="limits">Limits, stated plainly</h2>
+<div class="tablewrap"><table>
+  <tr><th>Limit</th><th>Effect</th></tr>
+  <tr><td>Stages 5 and 6 for pods are tested on synthetic data only</td><td>Thresholds such as the pod's jump-landing level are placeholders until the first real pod run</td></tr>
+  <tr><td>No independent reference for contact time</td><td>Accuracy relies on the published validation, not a check of our own</td></tr>
+  <tr><td>Treadmill speed is typed in, not measured</td><td>Matched pace is only as good as the run notes</td></tr>
+  <tr><td>Bluetooth delay of the HR strap is unknown</td><td>HR timing is approximate to within that delay</td></tr>
+  <tr><td>HR drift may only start after 15 to 20 minutes (Ferri Marini et al. 2022)</td><td>Short reps can show little drift; this is expected, not a fault</td></tr>
+  <tr><td>Few runs per person</td><td>Across-run comparisons (RQ3) are descriptive tables, with no significance tests</td></tr>
+</table></div>
+
+<div class="ok"><p><strong>Where to read more.</strong> Methods, settings and claim ledgers with page references: <code>docs/analysis-design.md</code>. The output format: <code>docs/contracts/analysis-output.md</code>. Every setting: <code>analysis/config/pipeline.toml</code>. Running it: <code>analysis/README.md</code>.</p></div>
+
+<footer>
+  <p><strong>Sources read in full.</strong> Falbriard M et al. (2018) <em>Front. Physiol.</em> 9:610, doi:10.3389/fphys.2018.00610 · Falbriard M et al. (2020) <em>Front. Bioeng. Biotechnol.</em> 8:65, doi:10.3389/fbioe.2020.00065 · Siebers HL et al. (2021) <em>BMC Sports Sci. Med. Rehabil.</em> 13:130, doi:10.1186/s13102-021-00355-4 · Takayama F, Aoyagi A (2025) <em>Front. Sports Act. Living</em> 7:1571498, doi:10.3389/fspor.2025.1571498 · Ferri Marini C et al. (2022) <em>PeerJ</em> 10:e13190, doi:10.7717/peerj.13190 · DESE71003 Lecture 4 (data analysis).</p>
+  <p>Background knowledge, flagged: the significance band for the cross-correlation uses a standard large-sample approximation (1.96 ÷ √n<sub>eff</sub>), not taken from a source read in this project.</p>
+  <p>Figures are schematic or illustrative; no personal health data is shown. Pipeline <code>runpod 0.4.2</code>, 15 November 2026. Full methods: <a href="pipeline-methods.html">pipeline-methods.html</a>.</p>
+</footer>
+
+</div>
+</body>
+</html>

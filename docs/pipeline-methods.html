@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline Methods in Depth</title>
+<!--
+  In-depth methods of the Running Pod analysis pipeline (runpod 0.4.2): every stage with its
+  equations, settings (analysis/config/pipeline.toml), the papers each rule comes from (page
+  numbers as in the claim ledgers of docs/analysis-design.md sections 7 to 9) and the tests that
+  check it. Companion to pipeline-explainer.html (the overview). Self-contained, works offline;
+  equations are MathML. No personal health data is shown.
+  Written by Claude Code (AI), 2026-11-15.
+-->
+<style>
+  :root {
+    --bg: #fbfaf7; --fg: #1d1d1b; --muted: #5e5c57; --card: #ffffff; --line: #dedbd3;
+    --accent: #1f5f8b; --accent-soft: #e3eef6; --warm: #b4572c; --warm-soft: #f8e9e1;
+    --green: #2f7d46; --green-soft: #e6f3ea; --amber: #a86d10; --amber-soft: #fbf0d9;
+    --code-bg: #f1efe9; --plot: #1f5f8b; --plot2: #b4572c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #17181b; --fg: #ececea; --muted: #a7a59f; --card: #202226; --line: #34363c;
+      --accent: #6fb2e3; --accent-soft: #1d2f3d; --warm: #e58a5e; --warm-soft: #3a2519;
+      --green: #6cc08a; --green-soft: #1b3123; --amber: #e0a94a; --amber-soft: #3a2d16;
+      --code-bg: #2a2c31; --plot: #6fb2e3; --plot2: #e58a5e;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #17181b; --fg: #ececea; --muted: #a7a59f; --card: #202226; --line: #34363c;
+    --accent: #6fb2e3; --accent-soft: #1d2f3d; --warm: #e58a5e; --warm-soft: #3a2519;
+    --green: #6cc08a; --green-soft: #1b3123; --amber: #e0a94a; --amber-soft: #3a2d16;
+    --code-bg: #2a2c31; --plot: #6fb2e3; --plot2: #e58a5e;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  .layout { max-width: 1180px; margin: 0 auto; padding: 32px 16px 80px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 40px; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } aside.side { position: static !important; max-height: none !important; } }
+  aside.side { position: sticky; top: 16px; align-self: start; max-height: calc(100vh - 32px); overflow-y: auto; font-size: 13px; }
+  aside.side a { display: block; color: var(--muted); text-decoration: none; padding: 3px 0 3px 10px; border-left: 2px solid var(--line); }
+  aside.side a:hover { color: var(--accent); border-left-color: var(--accent); }
+  aside.side .grp { margin: 14px 0 4px; font-weight: 600; color: var(--fg); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  main { min-width: 0; }
+  .eyebrow { color: var(--accent); font-weight: 600; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }
+  h1 { font-size: 34px; line-height: 1.15; margin: 6px 0 10px; }
+  h2 { font-size: 24px; margin: 52px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+  h3 { font-size: 18px; margin: 28px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  p { margin: 0 0 12px; }
+  .lede { font-size: 18px; color: var(--muted); }
+  .small { font-size: 13px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .86em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  .back { display: inline-block; margin: 14px 0 0; font-size: 14px; text-decoration: none; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); }
+  .note { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+  .warn { border-left: 4px solid var(--amber); background: var(--amber-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+  .ok { border-left: 4px solid var(--green); background: var(--green-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+  .note p:last-child, .warn p:last-child, .ok p:last-child { margin: 0; }
+  .eq { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; background: var(--card);
+        border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; margin: 12px 0; overflow-x: auto; }
+  .eq .tag { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  math[display="block"] { font-size: 1.08em; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 12px 0; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 13px; }
+  .tablewrap { overflow-x: auto; }
+  .ref { font-size: 12px; color: var(--accent); white-space: nowrap; }
+  .src { display: inline-block; font-size: 12px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .src.p { border-color: var(--accent); color: var(--accent); }
+  .src.o { border-color: var(--warm); color: var(--warm); }
+  .src.b { border-color: var(--amber); color: var(--amber); }
+  figure { margin: 18px 0; }
+  figure svg { width: 100%; height: auto; display: block; }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  svg text { fill: var(--fg); font-family: inherit; }
+  svg .mut { fill: var(--muted); }
+  svg .axis { stroke: var(--muted); stroke-width: 1; fill: none; }
+  svg .grid { stroke: var(--line); stroke-width: 1; fill: none; }
+  svg .ln { stroke: var(--plot); stroke-width: 2; fill: none; }
+  svg .ln2 { stroke: var(--plot2); stroke-width: 2; fill: none; }
+  svg .ln3 { stroke: var(--green); stroke-width: 2.5; fill: none; }
+  footer { margin-top: 56px; border-top: 1px solid var(--line); padding-top: 16px; font-size: 13px; color: var(--muted); }
+  @media print { aside.side, .back { display: none; } .layout { display: block; } h2 { break-before: auto; } .eq, table, figure { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<aside class="side" aria-label="Contents">
+  <div class="grp">Start</div>
+  <a href="#about">About this page</a><a href="#notation">Notation and sources</a>
+  <div class="grp">Stages</div>
+  <a href="#s1">1 Read and units</a><a href="#s2">2 Quality</a><a href="#s3">3 Sync</a>
+  <a href="#s4">4a Cadence</a><a href="#s4b">4b Segments and windows</a>
+  <a href="#s5">5a Foot frame</a><a href="#s5b">5b Gait events</a><a href="#s5c">5c Foot angle</a>
+  <a href="#s6">6a Statistics</a><a href="#s6b">6b Metric definitions</a><a href="#s6c">6c Cross-correlation</a>
+  <a href="#s7">7 Findings and LLM check</a>
+  <div class="grp">Evidence</div>
+  <a href="#tests">Known-answer tests</a><a href="#settings">All settings</a><a href="#refs">References</a>
+</aside>
+
+<main>
+<header id="about">
+  <div class="eyebrow">Load-Aware Run Coach · DESE71003 · pipeline 0.4.2 · methods</div>
+  <h1>The pipeline in depth</h1>
+  <p class="lede">Every stage of the analysis pipeline, with the equations it computes, the settings it uses, where each rule comes from, and how it was tested. Written so a reader can check or reproduce any number the pipeline produces.</p>
+  <a class="back" href="pipeline-explainer.html">← Back to the overview</a>
+</header>
+
+<div class="note">
+  <p><strong>How to read this page.</strong> Each rule is tagged with its origin: <span class="src p">paper</span> means it comes from a source read in full (page given), <span class="src o">ours</span> means it is this project's own design choice, and <span class="src b">background</span> means it is standard background knowledge not taken from a source read in this project. Settings in <code>monospace</code> are keys in <code>analysis/config/pipeline.toml</code>; the file's SHA-256 is stored in every output. Section numbers in the design note (<code>docs/analysis-design.md</code>) hold the full claim ledgers with quotations.</p>
+</div>
+
+<h2 id="notation">Notation and sources</h2>
+<div class="tablewrap"><table>
+  <tr><th>Symbol</th><th>Meaning</th><th>Unit</th></tr>
+  <tr><td><math><msub><mi>t</mi><mi>i</mi></msub></math></td><td>Time of sample <math><mi>i</mi></math> on its stream's own clock</td><td>s</td></tr>
+  <tr><td><math><msub><mi>t</mi><mtext>run</mtext></msub></math></td><td>Shared run time, zero at the first landing of the reference start marker</td><td>s</td></tr>
+  <tr><td><math><msub><mi>f</mi><mi>s</mi></msub></math></td><td>Sample rate (500 Hz for pods, about 100 Hz for the phone)</td><td>Hz</td></tr>
+  <tr><td><math><mi mathvariant="bold">a</mi><mo>=</mo><mo>(</mo><msub><mi>a</mi><mi>x</mi></msub><mo>,</mo><msub><mi>a</mi><mi>y</mi></msub><mo>,</mo><msub><mi>a</mi><mi>z</mi></msub><mo>)</mo></math></td><td>Total acceleration, gravity included</td><td>m/s²</td></tr>
+  <tr><td><math><mi>&#x3C9;</mi><mo>=</mo><mo>(</mo><msub><mi>&#x3C9;</mi><mi>x</mi></msub><mo>,</mo><msub><mi>&#x3C9;</mi><mi>y</mi></msub><mo>,</mo><msub><mi>&#x3C9;</mi><mi>z</mi></msub><mo>)</mo></math></td><td>Angular velocity</td><td>rad/s</td></tr>
+  <tr><td><math><msub><mi>&#x3A9;</mi><mi>p</mi></msub></math></td><td>Pitch angular velocity: rotation about the foot's mediolateral axis</td><td>rad/s</td></tr>
+  <tr><td><math><msub><mi>g</mi><mn>0</mn></msub></math></td><td>Standard gravity, 9.80665</td><td>m/s²</td></tr>
+  <tr><td>IC, TC</td><td>Initial contact (landing) and terminal contact (toe-off)</td><td>s</td></tr>
+</table></div>
+
+<div class="tablewrap"><table>
+  <tr><th>Short name</th><th>Source (all read in full)</th><th>Used for</th></tr>
+  <tr><td>F18</td><td>Falbriard et al. (2018), <em>Front. Physiol.</em> 9:610</td><td>Foot frame, gait cycles, IC and TC, contact time and its accuracy</td></tr>
+  <tr><td>F20</td><td>Falbriard et al. (2020), <em>Front. Bioeng. Biotechnol.</em> 8:65</td><td>Foot pitch angle (MSDI), foot-strike and pre-activation angles</td></tr>
+  <tr><td>S21</td><td>Siebers et al. (2021), <em>BMC Sports Sci. Med. Rehabil.</em> 13:130</td><td>Symmetry index</td></tr>
+  <tr><td>G18</td><td>Glassbrook et al. (2018), ISBS Proceedings 36</td><td>Why no asymmetry threshold is applied</td></tr>
+  <tr><td>TA25</td><td>Takayama and Aoyagi (2025), <em>Front. Sports Act. Living</em> 7:1571498</td><td>Definition of cardiovascular drift</td></tr>
+  <tr><td>FM22</td><td>Ferri Marini et al. (2022), <em>PeerJ</em> 10:e13190</td><td>When drift is expected to appear</td></tr>
+  <tr><td>L4</td><td>DESE71003 Lecture 4, data analysis (slide numbers "s.")</td><td>Sampling, distributions, spectra, autocorrelation, cross-correlation, sane claims</td></tr>
+</table></div>
+
+<!-- ============================================================ STAGE 1 -->
+<h2 id="s1">Stage 1 · Read the files and check units</h2>
+<p>Code: <code>readers/</code>. Each file becomes a stream with a time column, value columns, units, wearing position and clock. Nothing is resampled: the pods are kept at 500 Hz, so events lasting tens of milliseconds are resolved to 2 ms, well within the Nyquist condition <math><msub><mi>f</mi><mi>s</mi></msub><mo>&gt;</mo><mn>2</mn><msub><mi>f</mi><mtext>max</mtext></msub></math> <span class="ref">L4 s.16</span>.</p>
+
+<h3>Pod files</h3>
+<p>The pod writes raw counts; Firmware's decoder (<code>runpod.decode</code> v0.2, format v3) converts them with the sensitivities stored in the file header <span class="src o">contract</span>:</p>
+<div class="eq"><math display="block"><msub><mi>a</mi><mi>j</mi></msub><mo>=</mo><msub><mi>c</mi><mi>j</mi></msub><mo>&#xB7;</mo><msub><mi>s</mi><mi>a</mi></msub><mo>&#xB7;</mo><msup><mn>10</mn><mrow><mo>&#x2212;</mo><mn>6</mn></mrow></msup><mo>&#xB7;</mo><msub><mi>g</mi><mn>0</mn></msub><mspace width="2em"/><msub><mi>&#x3C9;</mi><mi>j</mi></msub><mo>=</mo><msub><mi>c</mi><mi>j</mi></msub><mo>&#xB7;</mo><msub><mi>s</mi><mi>g</mi></msub><mo>&#xB7;</mo><msup><mn>10</mn><mrow><mo>&#x2212;</mo><mn>6</mn></mrow></msup><mo>&#xB7;</mo><mfrac><mi>&#x3C0;</mi><mn>180</mn></mfrac></math><span class="tag">(1.1)</span></div>
+<p class="small">with <math><msub><mi>c</mi><mi>j</mi></msub></math> the raw count, <math><msub><mi>s</mi><mi>a</mi></msub><mo>=</mo><mn>488</mn></math> µg per count at ±16 g and <math><msub><mi>s</mi><mi>g</mi></msub><mo>=</mo><mn>70000</mn></math> µ°/s per count at ±2000 °/s. The 32-bit microsecond counter wraps every <math><msup><mn>2</mn><mn>32</mn></msup></math> µs (about 71.6 min); the decoder adds <math><msup><mn>2</mn><mn>32</mn></msup></math> after every backwards step. A file is <code>complete</code> only when its 64-byte footer is present, the footer's sample count equals the records found, and its CRC-32 matches. Incomplete files are still used, and flagged. <code>start_utc</code> is the UTC time of the first sample, known only when the pod's clock was set by NTP; otherwise alignment relies on the jump marker alone.</p>
+
+<h3>Phone files (Sensor Logger)</h3>
+<p>The phone's <code>Accelerometer.csv</code> holds acceleration with gravity removed; the pipeline adds <code>Gravity.csv</code> back so that phone and pod both carry total acceleration. Units are checked from the data, not trusted from file names <span class="src o">ours</span>:</p>
+<div class="eq"><math display="block"><mrow><mo>|</mo><mtext>median</mtext><mo>&#x2016;</mo><msub><mi mathvariant="bold">g</mi><mtext>phone</mtext></msub><mo>&#x2016;</mo><mo>&#x2212;</mo><msub><mi>g</mi><mn>0</mn></msub><mo>|</mo></mrow><mo>&lt;</mo><mn>0.2</mn><mspace width="2em"/><mfrac><mrow><mtext>median</mtext><mo>&#x2016;</mo><msub><mi mathvariant="bold">a</mi><mtext>user</mtext></msub><mo>+</mo><msub><mi mathvariant="bold">g</mi><mtext>phone</mtext></msub><mo>&#x2016;</mo></mrow><mrow><mtext>median</mtext><mo>&#x2016;</mo><msub><mi mathvariant="bold">a</mi><mtext>uncal</mtext></msub><mo>&#x2016;</mo></mrow></mfrac><mo>&#x2248;</mo><msub><mi>g</mi><mn>0</mn></msub><mo>&#xB1;</mo><mn>15</mn><mo>%</mo></math><span class="tag">(1.2)</span></div>
+<p class="small">The second test confirms that <code>Accelerometer.csv</code> is in m/s² and <code>AccelerometerUncalibrated.csv</code> in g (on the 27 Oct run the ratio was about 9.79). Settings: <code>units_check.gravity_tolerance_ms2</code> = 0.2, <code>ratio_tolerance_pct</code> = 15. The acceleration magnitude used throughout is <math><mo>&#x2016;</mo><mi mathvariant="bold">a</mi><mo>&#x2016;</mo><mo>=</mo><msqrt><msubsup><mi>a</mi><mi>x</mi><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>a</mi><mi>y</mi><mn>2</mn></msubsup><mo>+</mo><msubsup><mi>a</mi><mi>z</mi><mn>2</mn></msubsup></msqrt></math>.</p>
+
+<!-- ============================================================ STAGE 2 -->
+<h2 id="s2">Stage 2 · Data quality</h2>
+<p>Code: <code>quality.py</code>. Checks report; they never change the data. Any cleaning is explicit and counted, and outliers are flagged rather than dropped <span class="ref">L4 s.20, s.22</span>.</p>
+<div class="eq"><math display="block"><msub><mover><mi>f</mi><mo>^</mo></mover><mi>s</mi></msub><mo>=</mo><mfrac><mrow><mi>n</mi><mo>&#x2212;</mo><mn>1</mn></mrow><mrow><msub><mi>t</mi><mi>n</mi></msub><mo>&#x2212;</mo><msub><mi>t</mi><mn>1</mn></msub></mrow></mfrac><mspace width="2em"/><msub><mi>e</mi><mtext>rate</mtext></msub><mo>=</mo><mn>100</mn><mo>&#xB7;</mo><mfrac><mrow><msub><mover><mi>f</mi><mo>^</mo></mover><mi>s</mi></msub><mo>&#x2212;</mo><msub><mi>f</mi><mtext>nominal</mtext></msub></mrow><msub><mi>f</mi><mtext>nominal</mtext></msub></mfrac></math><span class="tag">(2.1)</span></div>
+<div class="eq"><math display="block"><mtext>gap: </mtext><mi>&#x394;</mi><msub><mi>t</mi><mi>i</mi></msub><mo>&gt;</mo><mn>1.5</mn><mo>&#xB7;</mo><mover><mrow><mi>&#x394;</mi><mi>t</mi></mrow><mo>~</mo></mover><mspace width="1.5em"/><msub><mi>n</mi><mtext>lost</mtext></msub><mo>=</mo><munder><mo>&#x2211;</mo><mtext>gaps</mtext></munder><mrow><mo>(</mo><mtext>round</mtext><mo>(</mo><mi>&#x394;</mi><msub><mi>t</mi><mi>i</mi></msub><mo>/</mo><mover><mrow><mi>&#x394;</mi><mi>t</mi></mrow><mo>~</mo></mover><mo>)</mo><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></mrow><mspace width="1.5em"/><mtext>kept</mtext><mo>=</mo><mfrac><mi>n</mi><mrow><mi>n</mi><mo>+</mo><msub><mi>n</mi><mtext>lost</mtext></msub></mrow></mfrac></math><span class="tag">(2.2)</span></div>
+<p class="small">with <math><mover><mrow><mi>&#x394;</mi><mi>t</mi></mrow><mo>~</mo></mover></math> the median interval. For heart rate, a gap is any interval over 3 s. For pods, the firmware's own counters give a second measure, the contract's definition <span class="src o">contract s.8</span>: <math><msub><mi>n</mi><mtext>lost,fw</mtext></msub><mo>=</mo><mtext>missed ticks</mtext><mo>+</mo><mtext>buffer overflows</mtext><mo>+</mo><mtext>I²C errors</mtext></math>.</p>
+<div class="tablewrap"><table>
+  <tr><th>Check</th><th>Rule</th><th>Setting</th></tr>
+  <tr><td>Rate</td><td>Caveat if <math><mo>|</mo><msub><mi>e</mi><mtext>rate</mtext></msub><mo>|</mo><mo>&gt;</mo><mn>2</mn><mo>%</mo></math></td><td><code>rate_tolerance_pct</code> = 2</td></tr>
+  <tr><td>Order</td><td>Count of non-increasing timestamps</td><td>none</td></tr>
+  <tr><td>Clipping, known range</td><td>Samples with any axis at or above 99% of full scale (±16 g, ±2000 °/s)</td><td><code>clip_fraction_of_full_scale</code> = 0.99</td></tr>
+  <tr><td>Clipping, unknown range</td><td>Runs of at least 3 equal samples at a channel's extreme, counted only if that extreme is at least 4 g (acc) or 8.7 rad/s (gyro), so quantised noise at rest is not mistaken for clipping</td><td><code>plateau_min_samples</code> = 3</td></tr>
+  <tr><td>Flat line</td><td>All channels unchanged for at least 1 s</td><td><code>flatline_min_s</code> = 1</td></tr>
+  <tr><td>Heart rate</td><td>Values outside 30 to 220 bpm</td><td><code>hr_min_bpm</code>, <code>hr_max_bpm</code></td></tr>
+  <tr><td>Pod file</td><td><code>pod_complete</code>, footer counters, battery at start and end, stop reason</td><td>from the decoder</td></tr>
+</table></div>
+
+<!-- ============================================================ STAGE 3 -->
+<h2 id="s3">Stage 3 · Synchronisation</h2>
+<p>Code: <code>sync.py</code>. Every device has its own clock. The runner stands still, then does three jumps, at the start and end of each run. The marker is found in each IMU stream, the clocks are mapped onto the reference stream (left pod, else right pod, else phone), and heart rate inherits the phone's mapping because it shares the phone's clock <span class="src o">ours</span>.</p>
+
+<h3>Detecting the marker</h3>
+<p>Let <math><mi>m</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><mo>&#x2016;</mo><mi mathvariant="bold">a</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2016;</mo></math>. In flight the body is in free fall, so <math><mi>m</mi></math> drops near zero; a landing is a sharp peak <span class="src b">background</span>. The rules <span class="src o">ours</span>, all tuned on the two phone runs:</p>
+<div class="tablewrap"><table>
+  <tr><th>Element</th><th>Rule</th><th>Setting</th></tr>
+  <tr><td>Flight phase</td><td>Samples with <math><mi>m</mi><mo>&lt;</mo><mn>3</mn></math> m/s²; pieces less than 0.10 s apart merged; at least 0.04 s of such samples</td><td><code>flight_max_ms2</code>, <code>flight_merge_s</code>, <code>flight_min_s</code></td></tr>
+  <tr><td>Landing</td><td>Maximum of <math><mi>m</mi></math> within 0.25 s after the flight ends, at least 25 m/s² (phone) or 40 m/s² (pod, placeholder until real pod data)</td><td><code>landing_search_s</code>, <code>landing_min_ms2_*</code></td></tr>
+  <tr><td>Marker</td><td>Three consecutive jumps whose landings are 0.30 to 0.80 s apart</td><td><code>spacing_min_s</code>, <code>spacing_max_s</code></td></tr>
+  <tr><td>Quiet spell</td><td>The 1.5 s ending 0.5 s before the first flight must have <math><mi>&#x3C3;</mi><mo>(</mo><mi>m</mi><mo>)</mo><mo>&lt;</mo><mn>0.5</mn><mo>&#xB7;</mo><mtext>median</mtext></math> of the run's 2 s-window standard deviations</td><td><code>quiet_s</code>, <code>quiet_gap_s</code>, <code>quiet_ratio</code></td></tr>
+  <tr><td>Search</td><td>First 120 s for the start marker, last 120 s for the end, each limited to its own half of the recording; the first start candidate and the last end candidate are kept</td><td><code>search_s</code> = 120</td></tr>
+</table></div>
+<p class="small">Why flight-then-landing: an earlier version picked the three highest peaks and, on both phone runs, mistook a strong push-off for a landing and missed a soft third landing (34 m/s² on 27 Oct). A raw-data check without pipeline code confirmed the end jumps on both runs (worklog, 13 Nov).</p>
+
+<h3>Refining the offset by cross-correlation</h3>
+<p>Around the start marker, both streams' <math><mi>m</mi></math> are interpolated onto a 100 Hz grid from −1.5 to +3.0 s and standardised to <math><mi>z</mi><mo>=</mo><mo>(</mo><mi>m</mi><mo>&#x2212;</mo><mover><mi>m</mi><mo>&#xAF;</mo></mover><mo>)</mo><mo>/</mo><msub><mi>&#x3C3;</mi><mi>m</mi></msub></math>. The lag that maximises their correlation refines the other stream's marker time <span class="ref">L4 s.31</span>:</p>
+<div class="eq"><math display="block"><mi>r</mi><mo>(</mo><mi>&#x3C4;</mi><mo>)</mo><mo>=</mo><mfrac><mn>1</mn><mi>N</mi></mfrac><munder><mo>&#x2211;</mo><mi>k</mi></munder><msub><mi>z</mi><mtext>ref</mtext></msub><mo>(</mo><msub><mi>u</mi><mi>k</mi></msub><mo>)</mo><mspace width="0.2em"/><msub><mi>z</mi><mtext>other</mtext></msub><mo>(</mo><msub><mi>u</mi><mi>k</mi></msub><mo>+</mo><mi>&#x3C4;</mi><mo>)</mo><mo>,</mo><mspace width="1em"/><mi>&#x3C4;</mi><mo>&#x2208;</mo><mo>[</mo><mo>&#x2212;</mo><mn>1</mn><mo>,</mo><mn>1</mn><mo>]</mo><mtext> s, step 0.01 s</mtext></math><span class="tag">(3.1)</span></div>
+<p class="small">The refinement is accepted only if <math><munder><mo>max</mo><mi>&#x3C4;</mi></munder><mi>r</mi><mo>&#x2265;</mo><mn>0.5</mn></math> (<code>xcorr_min_r</code>); otherwise the detected landing time is used as it is.</p>
+
+<h3>Mapping clocks, with drift</h3>
+<p>Let <math><msub><mi>S</mi><mi>r</mi></msub><mo>,</mo><msub><mi>E</mi><mi>r</mi></msub></math> be the first start and end landings on the reference clock and <math><msub><mi>S</mi><mi>o</mi></msub><mo>,</mo><msub><mi>E</mi><mi>o</mi></msub></math> the same landings on another clock. A linear clock model gives:</p>
+<div class="eq"><math display="block"><mi>k</mi><mo>=</mo><mfrac><mrow><msub><mi>E</mi><mi>r</mi></msub><mo>&#x2212;</mo><msub><mi>S</mi><mi>r</mi></msub></mrow><mrow><msub><mi>E</mi><mi>o</mi></msub><mo>&#x2212;</mo><msub><mi>S</mi><mi>o</mi></msub></mrow></mfrac><mspace width="1.5em"/><msub><mi>t</mi><mtext>run</mtext></msub><mo>=</mo><mi>k</mi><mo>&#xB7;</mo><mo>(</mo><msub><mi>t</mi><mi>o</mi></msub><mo>&#x2212;</mo><msub><mi>S</mi><mi>o</mi></msub><mo>)</mo><mspace width="1.5em"/><mtext>drift</mtext><mo>=</mo><mrow><mo>(</mo><mfrac><mn>1</mn><mi>k</mi></mfrac><mo>&#x2212;</mo><mn>1</mn><mo>)</mo></mrow><mo>&#xB7;</mo><msup><mn>10</mn><mn>6</mn></msup><mtext> ppm</mtext></math><span class="tag">(3.2)</span></div>
+<p class="small">The reference stream simply has <math><msub><mi>t</mi><mtext>run</mtext></msub><mo>=</mo><msub><mi>t</mi><mi>r</mi></msub><mo>&#x2212;</mo><msub><mi>S</mi><mi>r</mi></msub></math>. Positive drift means the other clock runs fast. Without an end marker, <math><mi>k</mi><mo>=</mo><mn>1</mn></math> and the output says drift was not corrected; without any marker on a stream, it falls back to UTC times if both clocks were set, else the stream is left unaligned and flagged. Heart rate is timed through the phone clock, so the strap's Bluetooth delay remains an unknown, stated limitation.</p>
+
+<!-- ============================================================ STAGE 4 -->
+<h2 id="s4">Stage 4a · Cadence from the spectrum</h2>
+<p>Code: <code>cadence.py</code>. Running is periodic, so the step frequency is the dominant frequency of <math><mi>m</mi><mo>(</mo><mi>t</mi><mo>)</mo></math> in the step band <span class="ref">L4 s.38 to 39</span>. For each window of <math><mi>N</mi><mo>=</mo><mn>20</mn><mtext> s</mtext><mo>&#xB7;</mo><msub><mi>f</mi><mi>s</mi></msub></math> samples, taken every 5 s:</p>
+<div class="eq"><math display="block"><msub><mi>P</mi><mi>j</mi></msub><mo>=</mo><msup><mrow><mo>|</mo><mtext>FFT</mtext><msub><mrow><mo>[</mo><mo>(</mo><mi>m</mi><mo>&#x2212;</mo><mover><mi>m</mi><mo>&#xAF;</mo></mover><mo>)</mo><mo>&#xB7;</mo><mi>w</mi><mo>]</mo></mrow><mi>j</mi></msub><mo>|</mo></mrow><mn>2</mn></msup><mo>,</mo><mspace width="1em"/><msub><mi>N</mi><mtext>FFT</mtext></msub><mo>=</mo><msup><mn>2</mn><mrow><mo>&#x2308;</mo><msub><mtext>log</mtext><mn>2</mn></msub><mo>(</mo><mn>8</mn><mi>N</mi><mo>)</mo><mo>&#x2309;</mo></mrow></msup><mo>,</mo><mspace width="1em"/><msup><mi>j</mi><mo>*</mo></msup><mo>=</mo><munder><mtext>argmax</mtext><mrow><msub><mi>f</mi><mi>j</mi></msub><mo>&#x2208;</mo><mo>[</mo><mn>2.3</mn><mo>,</mo><mn>4</mn><mo>]</mo><mo>/</mo><mi>q</mi></mrow></munder><msub><mi>P</mi><mi>j</mi></msub></math><span class="tag">(4.1)</span></div>
+<p class="small"><math><mi>w</mi></math> is a Hann taper; zero-padding gives bins of about 0.006 Hz. <math><mi>q</mi></math> is the number of steps per cycle the sensor sees: 1 for a thigh phone (it sees every step), 2 for a foot pod (one cycle per stride) <span class="src o">ours, to check on pod data</span>. The peak is refined by parabolic interpolation of the log spectrum:</p>
+<div class="eq"><math display="block"><mi>&#x3B4;</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>&#xB7;</mo><mfrac><mrow><mi>&#x3B1;</mi><mo>&#x2212;</mo><mi>&#x3B3;</mi></mrow><mrow><mi>&#x3B1;</mi><mo>&#x2212;</mo><mn>2</mn><mi>&#x3B2;</mi><mo>+</mo><mi>&#x3B3;</mi></mrow></mfrac><mo>,</mo><mspace width="0.8em"/><mo>(</mo><mi>&#x3B1;</mi><mo>,</mo><mi>&#x3B2;</mi><mo>,</mo><mi>&#x3B3;</mi><mo>)</mo><mo>=</mo><mo>ln</mo><mo>(</mo><msub><mi>P</mi><mrow><msup><mi>j</mi><mo>*</mo></msup><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>P</mi><msup><mi>j</mi><mo>*</mo></msup></msub><mo>,</mo><msub><mi>P</mi><mrow><msup><mi>j</mi><mo>*</mo></msup><mo>+</mo><mn>1</mn></mrow></msub><mo>)</mo><mspace width="1.5em"/><mtext>cadence</mtext><mo>=</mo><mn>60</mn><mo>&#xB7;</mo><mi>q</mi><mo>&#xB7;</mo><mfrac><mrow><mo>(</mo><msup><mi>j</mi><mo>*</mo></msup><mo>+</mo><mi>&#x3B4;</mi><mo>)</mo><msub><mi>f</mi><mi>s</mi></msub></mrow><msub><mi>N</mi><mtext>FFT</mtext></msub></mfrac></math><span class="tag">(4.2)</span></div>
+<p class="small">The parabolic peak refinement is a standard spectral technique <span class="src b">background</span>.</p>
+<p>A window counts as running only if all four hold <span class="src o">ours</span>:</p>
+<div class="tablewrap"><table>
+  <tr><th>Condition</th><th>Value</th><th>Why</th></tr>
+  <tr><td>Peak-to-background ratio <math><msub><mi>P</mi><msup><mi>j</mi><mo>*</mo></msup></msub><mo>/</mo><mtext>median</mtext><mo>(</mo><msub><mi>P</mi><mi>j</mi></msub><mo>:</mo><mn>0.5</mn><mo>&#x2264;</mo><msub><mi>f</mi><mi>j</mi></msub><mo>&#x2264;</mo><mn>20</mn><mtext> Hz</mtext><mo>)</mo></math></td><td>≥ 8</td><td>A clear rhythm, not noise</td></tr>
+  <tr><td><math><mi>&#x3C3;</mi><mo>(</mo><mi>m</mi><mo>)</mo></math> in the window</td><td>≥ 3 m/s²</td><td>Energetic enough to be running</td></tr>
+  <tr><td>Peak not within 0.03 Hz of a band edge</td><td>2.3 Hz / 4 Hz</td><td>Walking near the jumps (about 125 steps/min) otherwise leaked in</td></tr>
+  <tr><td>Share of fine-mask windows running</td><td>≥ 80%</td><td>20 s windows smear short stops</td></tr>
+</table></div>
+<p class="small">The fine running mask uses 4 s windows every 1 s: running if the dominant frequency in 1.5 to 4 Hz (divided by <math><mi>q</mi></math>) is at least 2.3 Hz and <math><mi>&#x3C3;</mi><mo>(</mo><mi>m</mi><mo>)</mo><mo>&#x2265;</mo><mn>3</mn></math> m/s². The phone's 100 Hz sampling is ample for a step frequency of about 3 Hz <span class="ref">L4 s.16</span>.</p>
+
+<h2 id="s4b">Stage 4b · Segments and comparison windows</h2>
+<p>Code: <code>segments.py</code> <span class="src o">ours</span>.</p>
+<h4>Running extent and stops</h4>
+<p>From the fine mask: not-running spells of at least 10 s are stops (<code>stop_min_s</code>); running begins with the first running block of at least 30 s (<code>run_block_min_s</code>) and ends with the last.</p>
+<h4>Boundaries from the run notes</h4>
+<p>Times in the speed schedule are counted from the start of running (on 27 Oct the recording began about half a minute before running). Each inner boundary is refined within ±120 s (<code>boundary_search_s</code>): it snaps to a stop if one lies there (each stop serves only the boundary it is closest to); otherwise it moves to the best single change point in the cadence series <math><msub><mi>y</mi><mn>1</mn></msub><mo>,</mo><mo>&#x2026;</mo><mo>,</mo><msub><mi>y</mi><mi>n</mi></msub></math>:</p>
+<div class="eq"><math display="block"><msup><mi>k</mi><mo>*</mo></msup><mo>=</mo><munder><mtext>argmin</mtext><mrow><mn>3</mn><mo>&#x2264;</mo><mi>k</mi><mo>&#x2264;</mo><mi>n</mi><mo>&#x2212;</mo><mn>3</mn></mrow></munder><mrow><mo>[</mo><munderover><mo>&#x2211;</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>k</mi></munderover><msup><mrow><mo>(</mo><msub><mi>y</mi><mi>i</mi></msub><mo>&#x2212;</mo><msub><mover><mi>y</mi><mo>&#xAF;</mo></mover><mrow><mn>1</mn><mo>:</mo><mi>k</mi></mrow></msub><mo>)</mo></mrow><mn>2</mn></msup><mo>+</mo><munderover><mo>&#x2211;</mo><mrow><mi>i</mi><mo>=</mo><mi>k</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></munderover><msup><mrow><mo>(</mo><msub><mi>y</mi><mi>i</mi></msub><mo>&#x2212;</mo><msub><mover><mi>y</mi><mo>&#xAF;</mo></mover><mrow><mi>k</mi><mo>+</mo><mn>1</mn><mo>:</mo><mi>n</mi></mrow></msub><mo>)</mo></mrow><mn>2</mn></msup><mo>]</mo></mrow></math><span class="tag">(4.3)</span></div>
+<p class="small">The change point is used only if the two means differ by at least 2 steps/min (<code>boundary_min_shift_spm</code>); otherwise the run-notes time is kept with the caveat <code>boundary_from_notes</code>. Without a schedule, each running block between stops becomes one steady segment.</p>
+<h4>Early and late windows at matched pace</h4>
+<p>Matched segments are the steady segments at the most common treadmill speed in the notes (else cadence within ±3% of their median, <code>cadence_match_pct</code>). With the first matched segment starting at <math><msub><mi>T</mi><mi>a</mi></msub></math> and the last ending at <math><msub><mi>T</mi><mi>b</mi></msub></math>:</p>
+<div class="eq"><math display="block"><mtext>early</mtext><mo>=</mo><mo>[</mo><msub><mi>T</mi><mi>a</mi></msub><mo>+</mo><mi>s</mi><mo>,</mo><mspace width="0.3em"/><msub><mi>T</mi><mi>a</mi></msub><mo>+</mo><mi>s</mi><mo>+</mo><mi>w</mi><mo>]</mo><mspace width="2em"/><mtext>late</mtext><mo>=</mo><mo>[</mo><msub><mi>T</mi><mi>b</mi></msub><mo>&#x2212;</mo><mi>e</mi><mo>&#x2212;</mo><mi>w</mi><mo>,</mo><mspace width="0.3em"/><msub><mi>T</mi><mi>b</mi></msub><mo>&#x2212;</mo><mi>e</mi><mo>]</mo></math><span class="tag">(4.4)</span></div>
+<p class="small">with settle <math><mi>s</mi><mo>=</mo><mn>2</mn></math> min, window <math><mi>w</mi><mo>=</mo><mn>5</mn></math> min and edge trim <math><mi>e</mi><mo>=</mo><mn>15</mn></math> s. The settle time is an assumption from background knowledge <span class="src b">background</span>; FM22 left out the first 7.5 min of each bout as initial HR kinetics (p.8), but for a different purpose (checking their HR target), so it was not adopted. The edge trim reflects boundary uncertainty of about half a cadence window (±10 s) <span class="src o">ours</span>. If the windows would overlap, none are reported (<code>short_window</code>).</p>
+
+<!-- ============================================================ STAGE 5 -->
+<h2 id="s5">Stage 5a · Foot frame (functional calibration)</h2>
+<p>Code: <code>gait.py</code>. The pod's axes are rotated into a foot frame following F18's functional calibration <span class="src p">F18 pp.2 to 3</span>.</p>
+<ol>
+  <li><strong>Up axis.</strong> Find the first 1 s spell before the start jumps with all gyro samples below 0.15 rad/s and <math><mo>|</mo><mover><mrow><mo>&#x2016;</mo><mi mathvariant="bold">a</mi><mo>&#x2016;</mo></mrow><mo>&#xAF;</mo></mover><mo>&#x2212;</mo><msub><mi>g</mi><mn>0</mn></msub><mo>|</mo><mo>&lt;</mo><mn>0.5</mn></math> m/s² (<code>static_*</code>, <span class="src o">ours</span>). Then <math><mover><mi mathvariant="bold">y</mi><mo>^</mo></mover><mo>=</mo><mover><mi mathvariant="bold">a</mi><mo>&#xAF;</mo></mover><mo>/</mo><mo>&#x2016;</mo><mover><mi mathvariant="bold">a</mi><mo>&#xAF;</mo></mover><mo>&#x2016;</mo></math>: an accelerometer at rest reads +g along the upward axis <span class="src b">background</span>.</li>
+  <li><strong>Pitch axis.</strong> Remove the vertical component of the running angular velocity, <math><msub><mi>&#x3C9;</mi><mi>h</mi></msub><mo>=</mo><mi>&#x3C9;</mi><mo>&#x2212;</mo><mo>(</mo><mi>&#x3C9;</mi><mo>&#xB7;</mo><mover><mi mathvariant="bold">y</mi><mo>^</mo></mover><mo>)</mo><mover><mi mathvariant="bold">y</mi><mo>^</mo></mover></math>, and take its first principal direction (PCA by singular value decomposition), assuming most foot rotation is pitch <span class="src p">F18 p.3</span>. Orthogonalise it against <math><mover><mi mathvariant="bold">y</mi><mo>^</mo></mover></math> to get <math><mover><mi mathvariant="bold">z</mi><mo>^</mo></mover></math> (to the runner's right).</li>
+  <li><strong>Forward axis and sign.</strong> <math><mover><mi mathvariant="bold">x</mi><mo>^</mo></mover><mo>=</mo><mover><mi mathvariant="bold">y</mi><mo>^</mo></mover><mo>&#xD7;</mo><mover><mi mathvariant="bold">z</mi><mo>^</mo></mover></math>. PCA leaves the sign open; it is fixed with the mounting convention (IMU X arrow to the toe): if <math><mover><mi mathvariant="bold">x</mi><mo>^</mo></mover><mo>&#xB7;</mo><msub><mi mathvariant="bold">e</mi><mi>x</mi></msub><mo>&lt;</mo><mn>0</mn></math>, both <math><mover><mi mathvariant="bold">x</mi><mo>^</mo></mover></math> and <math><mover><mi mathvariant="bold">z</mi><mo>^</mo></mover></math> are flipped <span class="src o">ours</span>.</li>
+</ol>
+<div class="eq"><math display="block"><mi mathvariant="bold">R</mi><mo>=</mo><mrow><mo>[</mo><mtable><mtr><mtd><msup><mover><mi mathvariant="bold">x</mi><mo>^</mo></mover><mi>T</mi></msup></mtd></mtr><mtr><mtd><msup><mover><mi mathvariant="bold">y</mi><mo>^</mo></mover><mi>T</mi></msup></mtd></mtr><mtr><mtd><msup><mover><mi mathvariant="bold">z</mi><mo>^</mo></mover><mi>T</mi></msup></mtd></mtr></mtable><mo>]</mo></mrow><mo>,</mo><mspace width="1.5em"/><msub><mi mathvariant="bold">a</mi><mtext>foot</mtext></msub><mo>=</mo><mi mathvariant="bold">R</mi><msub><mi mathvariant="bold">a</mi><mtext>sensor</mtext></msub><mo>,</mo><mspace width="1em"/><msub><mi>&#x3C9;</mi><mtext>foot</mtext></msub><mo>=</mo><mi mathvariant="bold">R</mi><msub><mi>&#x3C9;</mi><mtext>sensor</mtext></msub><mo>,</mo><mspace width="1em"/><msub><mi>&#x3A9;</mi><mi>p</mi></msub><mo>=</mo><msub><mi>&#x3C9;</mi><mrow><mtext>foot</mtext><mo>,</mo><mi>z</mi></mrow></msub><mo>,</mo><mspace width="1em"/><msub><mi>A</mi><mtext>vert</mtext></msub><mo>=</mo><msub><mi>a</mi><mrow><mtext>foot</mtext><mo>,</mo><mi>y</mi></mrow></msub></math><span class="tag">(5.1)</span></div>
+<p class="small">The output reports the static spell, the up vector in sensor axes, the share of horizontal rotation variance on the pitch axis, and the yaw between foot X and IMU X. Gyro bias and accelerometer offsets are not yet corrected (decision deferred until real pod data shows whether they matter).</p>
+
+<h2 id="s5b">Stage 5b · Gait events</h2>
+<p>Both signals are first low-passed with a 2nd-order Butterworth filter at 30 Hz <span class="src p">F18 p.3</span>, applied forwards and backwards so no filter delay shifts event times <span class="src o">ours</span>.</p>
+<h4>Cycles: mid-swing to mid-swing <span class="src p">F18 p.3</span></h4>
+<p>In 5 s windows, the stride frequency is the autocorrelation peak of <math><msub><mi>&#x3A9;</mi><mi>p</mi></msub></math>:</p>
+<div class="eq"><math display="block"><msub><mi>f</mi><mtext>stride</mtext></msub><mo>=</mo><mfrac><msub><mi>f</mi><mi>s</mi></msub><msup><mi>&#x2113;</mi><mo>*</mo></msup></mfrac><mo>,</mo><mspace width="1em"/><msup><mi>&#x2113;</mi><mo>*</mo></msup><mo>=</mo><munder><mtext>argmax</mtext><mrow><mn>0.5</mn><mtext> s</mtext><mo>&#x2264;</mo><mi>&#x2113;</mi><mo>/</mo><msub><mi>f</mi><mi>s</mi></msub><mo>&#x2264;</mo><mn>1.5</mn><mtext> s</mtext></mrow></munder><munder><mo>&#x2211;</mo><mi>i</mi></munder><msub><mover><mi>&#x3A9;</mi><mo>~</mo></mover><mi>i</mi></msub><msub><mover><mi>&#x3A9;</mi><mo>~</mo></mover><mrow><mi>i</mi><mo>+</mo><mi>&#x2113;</mi></mrow></msub></math><span class="tag">(5.2)</span></div>
+<p class="small">(<math><mover><mi>&#x3A9;</mi><mo>~</mo></mover></math>: mean removed; the peak must exceed 0.3 of the zero-lag value, and the 0.5 to 1.5 s lag range is ours.) <math><msub><mi>&#x3A9;</mi><mi>p</mi></msub></math> is then low-passed at <math><mn>0.6</mn><mspace width="0.2em"/><msub><mi>f</mi><mtext>stride</mtext></msub></math> and its positive maxima, at least <math><mn>0.6</mn><mo>/</mo><msub><mi>f</mi><mtext>stride</mtext></msub></math> apart, are the mid-swings. A cycle runs from one mid-swing to the next and is kept if it lasts 0.5 to 1.5 s.</p>
+<h4>Events within a cycle <span class="src p">F18 pp.3 to 4, Table 1</span></h4>
+<p>Within a cycle of length <math><mi>L</mi></math>: <math><msub><mi>z</mi><mn>1</mn></msub></math> is the first downward zero-crossing of <math><msub><mi>&#x3A9;</mi><mi>p</mi></msub></math> and <math><msub><mi>z</mi><mn>2</mn></msub></math> the last upward one.</p>
+<div class="eq"><math display="block"><msub><mi>t</mi><mtext>MS</mtext></msub><mo>=</mo><munder><mtext>argmin</mtext><mrow><mi>t</mi><mo>&#x2208;</mo><mo>[</mo><mn>0.30</mn><mi>L</mi><mo>,</mo><mn>0.45</mn><mi>L</mi><mo>]</mo></mrow></munder><mo>&#x2016;</mo><mi>&#x3C9;</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>&#x2016;</mo><mspace width="1.2em"/><msub><mi>t</mi><mtext>IC</mtext></msub><mo>=</mo><munder><mtext>argmin</mtext><mrow><mi>t</mi><mo>&#x2208;</mo><mo>[</mo><msub><mi>z</mi><mn>1</mn></msub><mo>,</mo><msub><mi>t</mi><mtext>MS</mtext></msub><mo>]</mo></mrow></munder><msub><mi>&#x3A9;</mi><mi>p</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo><mspace width="1.2em"/><msub><mi>t</mi><mn>1</mn></msub><mo>=</mo><munder><mtext>argmin</mtext><mrow><mi>t</mi><mo>&#x2208;</mo><mo>[</mo><msub><mi>t</mi><mtext>MS</mtext></msub><mo>,</mo><msub><mi>z</mi><mn>2</mn></msub><mo>]</mo></mrow></munder><msub><mi>&#x3A9;</mi><mi>p</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo></math><span class="tag">(5.3)</span></div>
+<p class="small">IC is the paper's feature k1. Toe-off is t5: the first local maximum of <math><msub><mi>A</mi><mtext>vert</mtext></msub></math> after <math><msub><mi>t</mi><mn>1</mn></msub></math> (falling back to <math><msub><mi>t</mi><mn>1</mn></msub></math> if none). F18 recommends the (k1, t5) pair because t5's bias varies less with speed than t1's: median-bias range about 10 ms vs 21 ms across speeds (pp.7 to 8). t1 is also stored for comparison.</p>
+<div class="eq"><math display="block"><msub><mtext>CT</mtext><mi>i</mi></msub><mo>=</mo><msub><mtext>TC</mtext><mi>i</mi></msub><mo>&#x2212;</mo><msub><mtext>IC</mtext><mi>i</mi></msub><mspace width="1.5em"/><msub><mtext>stride</mtext><mi>i</mi></msub><mo>=</mo><msub><mtext>IC</mtext><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>&#x2212;</mo><msub><mtext>IC</mtext><mi>i</mi></msub><mspace width="1.5em"/><msub><mtext>swing</mtext><mi>i</mi></msub><mo>=</mo><msub><mtext>IC</mtext><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>&#x2212;</mo><msub><mtext>TC</mtext><mi>i</mi></msub></math><span class="tag">(5.4)</span></div>
+<p class="small">All for one foot, so <math><mi>i</mi><mo>+</mo><mn>1</mn></math> is that foot's next step. This is F18's Eq. 1 for contact time; F18 indexes alternating feet, so its swing time <math><msub><mtext>IC</mtext><mrow><mi>i</mi><mo>+</mo><mn>2</mn></mrow></msub><mo>&#x2212;</mo><msub><mtext>TC</mtext><mi>i</mi></msub></math> is the same quantity (p.3, Eqs 1 to 4). A step is valid if 100 ≤ CT ≤ 450 ms (<code>contact_ms</code>, ours; F18's reference CT ranged 132 to 354 ms, p.5). Flight and step time need both feet and are not yet reported.</p>
+<div class="warn"><p><strong>Accuracy reported by F18</strong> (validation set vs force plate; Table 2 p.6, Table 3 p.7): event precision k1 2 ± 1 ms, t5 4 ± 2 ms (median ± IQR); event bias k1 +11 ms, t5 −4 ms. Contact time (k1, t5): bias −15 ms, precision 5 ms (−7.1%). A linear correction reduced the bias to about 1 ms, but its coefficients are shown only as lines in Figure 4 and not printed (p.8), so no correction is applied (caveat <code>ct_known_bias</code>). Validated on a level treadmill at 10 to 20 km/h (p.2, p.5); steps outside that range carry <code>outside_validated_speed</code>. F18 also notes a possible effect of foot-strike type on IC (p.8). The abstract (p.1) and conclusion (p.9) state the CT bias differently from Table 3; the table values are used.</p></div>
+<p class="small"><strong>Why early-vs-late is still meaningful:</strong> comparisons are within one runner at matched speed, where a constant bias would largely cancel. This is our reasoning, not a claim of F18; the bias does vary with speed, which matched speed limits <span class="src o">ours</span>.</p>
+
+<h2 id="s5c">Stage 5c · Foot pitch angle (MSDI)</h2>
+<p>Integrating the pitch rate gives the foot's pitch angle, but sensor errors accumulate. F20's modified strap-down integration (MSDI) assumes the rearfoot is flat at each MinRot point, the instant in stance with the smallest angular-velocity norm <span class="src p">F20 pp.2 to 3</span>, here the mid-stance <math><msub><mi>t</mi><mtext>MS</mtext></msub></math> of (5.3). Between consecutive MinRots <math><msub><mi>t</mi><mi>a</mi></msub></math> and <math><msub><mi>t</mi><mi>b</mi></msub></math>, it integrates forwards from one and backwards from the other, and blends the two with weights linear in time <span class="src p">F20 p.3, Eqs 1 to 5</span>:</p>
+<div class="eq"><math display="block"><msub><mi>&#x3B8;</mi><mi>f</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><msubsup><mo>&#x222B;</mo><msub><mi>t</mi><mi>a</mi></msub><mi>t</mi></msubsup><msub><mi>&#x3A9;</mi><mi>p</mi></msub><mspace width="0.2em"/><mi>d</mi><mi>&#x3C4;</mi><mspace width="1.2em"/><msub><mi>&#x3B8;</mi><mi>b</mi></msub><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><mo>&#x2212;</mo><msubsup><mo>&#x222B;</mo><mi>t</mi><msub><mi>t</mi><mi>b</mi></msub></msubsup><msub><mi>&#x3A9;</mi><mi>p</mi></msub><mspace width="0.2em"/><mi>d</mi><mi>&#x3C4;</mi><mspace width="1.2em"/><mi>&#x3B8;</mi><mo>(</mo><mi>t</mi><mo>)</mo><mo>=</mo><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>&#x3BB;</mi><mo>)</mo><msub><mi>&#x3B8;</mi><mi>f</mi></msub><mo>+</mo><mi>&#x3BB;</mi><msub><mi>&#x3B8;</mi><mi>b</mi></msub><mo>,</mo><mspace width="0.8em"/><mi>&#x3BB;</mi><mo>=</mo><mfrac><mrow><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mi>a</mi></msub></mrow><mrow><msub><mi>t</mi><mi>b</mi></msub><mo>&#x2212;</mo><msub><mi>t</mi><mi>a</mi></msub></mrow></mfrac></math><span class="tag">(5.5)</span></div>
+<p class="small">Integrals are evaluated with the trapezium rule. A constant gyro bias <math><mi>b</mi></math> adds <math><mi>b</mi><mo>(</mo><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mi>a</mi></msub><mo>)</mo></math> to <math><msub><mi>&#x3B8;</mi><mi>f</mi></msub></math> and <math><mo>&#x2212;</mo><mi>b</mi><mo>(</mo><msub><mi>t</mi><mi>b</mi></msub><mo>&#x2212;</mo><mi>t</mi><mo>)</mo></math> to <math><msub><mi>&#x3B8;</mi><mi>b</mi></msub></math>; with <math><mi>t</mi><mo>&#x2212;</mo><msub><mi>t</mi><mi>a</mi></msub><mo>=</mo><mi>&#x3BB;</mi><mi>D</mi></math> and <math><msub><mi>t</mi><mi>b</mi></msub><mo>&#x2212;</mo><mi>t</mi><mo>=</mo><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>&#x3BB;</mi><mo>)</mo><mi>D</mi></math>, the blend's error is <math><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>&#x3BB;</mi><mo>)</mo><mi>b</mi><mi>&#x3BB;</mi><mi>D</mi><mo>&#x2212;</mo><mi>&#x3BB;</mi><mi>b</mi><mo>(</mo><mn>1</mn><mo>&#x2212;</mo><mi>&#x3BB;</mi><mo>)</mo><mi>D</mi><mo>=</mo><mn>0</mn></math>. So a bias that is constant between two MinRots cancels exactly, and only bias that changes within one stride, or a foot that is not flat at MinRot, leaves error (our algebra; it is why the gyro-bias test below passes). <strong>Simplification (ours):</strong> F20 integrates 3D orientation with quaternions; we integrate the pitch rate as a planar angle in the sagittal plane. Sign: positive when the toes are higher than the heel <span class="src p">F20 p.5</span>.</p>
+
+<figure>
+<svg viewBox="0 0 880 210" role="img" aria-label="MSDI blending: forward integration drifts up, backward integration drifts down, the linear blend is anchored at zero at both MinRot points">
+  <line class="grid" x1="70" y1="110" x2="840" y2="110"/>
+  <line class="axis" x1="70" y1="20" x2="70" y2="190"/><line class="axis" x1="70" y1="190" x2="840" y2="190"/>
+  <text x="62" y="114" text-anchor="end" font-size="11" class="mut">0°</text>
+  <text x="70" y="205" text-anchor="middle" font-size="11" class="mut">t_a (MinRot)</text><text x="840" y="205" text-anchor="end" font-size="11" class="mut">t_b (MinRot)</text>
+  <path class="ln" stroke-dasharray="6 4" d="M70,110 C200,40 330,60 420,95 C520,135 640,70 840,62"/>
+  <path class="ln2" stroke-dasharray="6 4" d="M70,158 C200,88 330,108 420,143 C520,183 640,118 840,110"/>
+  <path class="ln3" d="M70,110 C200,52 330,78 420,119 C520,165 640,106 840,110"/>
+  <g font-size="12"><text x="600" y="54" style="fill:var(--plot)">θ_f: forward from t_a (drifts)</text><text x="600" y="176" style="fill:var(--plot2)">θ_b: backward from t_b</text><text x="250" y="40" style="fill:var(--green)">θ: blend, 0 at both MinRots</text></g>
+</svg>
+<figcaption>Schematic of (5.5) with a sensor error that varies within the stride: each one-sided integral is exact at its own anchor and drifts away from it; the time-weighted blend is anchored at both ends.</figcaption>
+</figure>
+
+<div class="eq"><math display="block"><msub><mi>&#x3B8;</mi><mtext>strike</mtext></msub><mo>=</mo><mfrac><mn>1</mn><mn>5</mn></mfrac><munderover><mo>&#x2211;</mo><mrow><mi>k</mi><mo>=</mo><mo>&#x2212;</mo><mn>2</mn></mrow><mn>2</mn></munderover><mi>&#x3B8;</mi><mo>(</mo><msub><mi>i</mi><mtext>IC</mtext></msub><mo>+</mo><mi>k</mi><mo>)</mo><mspace width="2em"/><msub><mi>&#x3B8;</mi><mtext>pre</mtext></msub><mo>=</mo><mi>&#x3B8;</mi><mspace width="0.4em"/><mtext>at the last local maximum before IC</mtext></math><span class="tag">(5.6)</span></div>
+<p class="small">Both definitions are F20's (p.5); the pre-activation search starts at the previous MinRot.</p>
+<div class="warn"><p><strong>Accuracy reported by F20</strong> (Table 1, p.8; IMU-detected events; inter-trial median bias / precision): MSDI at IC 3.7° / 2.1°, MSDI pre-activation 5.0° / 1.2°; the JCA method reaches 0.9° / 2.4° and 2.0° / 1.6°. The authors conclude JCA is acceptable for strike classification but "such a conclusion does not hold for the MSDI method" (p.9), and expect larger MSDI biases for forefoot strikers (pp.7, 9). Validated at 8, 12 and 16 km/h on a level treadmill (p.2). Hence: no strike classification, caveat <code>msdi_method</code>, and <code>outside_validated_speed</code> outside 8 to 16 km/h. JCA is not built: it needs 3D orientation and a two-step joint-centre optimisation that cannot be checked without a motion-capture reference.</p></div>
+
+<!-- ============================================================ STAGE 6 -->
+<h2 id="s6">Stage 6a · Statistics</h2>
+<p>Code: <code>metrics.py</code>. Two problems shape the statistics <span class="ref">L4 s.17, s.32 to 35, s.50</span>: samples within a run are autocorrelated (a high heart rate now predicts a high heart rate a second later), and per-step data can be skewed.</p>
+<h4>Choosing the statistic</h4>
+<p>For each window the sample skewness <math><msub><mi>g</mi><mn>1</mn></msub></math> is computed; if <math><mo>max</mo><mo>(</mo><mo>|</mo><msub><mi>g</mi><mrow><mn>1</mn><mo>,</mo><mtext>early</mtext></mrow></msub><mo>|</mo><mo>,</mo><mo>|</mo><msub><mi>g</mi><mrow><mn>1</mn><mo>,</mo><mtext>late</mtext></mrow></msub><mo>|</mo><mo>)</mo><mo>&gt;</mo><mn>1</mn></math> (<code>skew_limit</code>), the median is used instead of the mean and the metric carries <code>skewed_distribution</code>.</p>
+<h4>Moving-block bootstrap</h4>
+<p>To respect autocorrelation, the series <math><msub><mi>y</mi><mn>1</mn></msub><mo>&#x2026;</mo><msub><mi>y</mi><mi>n</mi></msub></math> is resampled in contiguous blocks of length <math><mi>L</mi></math> covering 60 s <span class="src b">background</span>:</p>
+<div class="eq"><math display="block"><mi>L</mi><mo>=</mo><mtext>round</mtext><mrow><mo>(</mo><mfrac><mrow><mn>60</mn><mtext> s</mtext></mrow><mover><mrow><mi>&#x394;</mi><mi>t</mi></mrow><mo>~</mo></mover></mfrac><mo>)</mo></mrow><mo>,</mo><mspace width="1em"/><msubsup><mi>y</mi><mi>j</mi><mo>*</mo></msubsup><mo>=</mo><mo>(</mo><msub><mi>y</mi><mrow><msub><mi>u</mi><mn>1</mn></msub></mrow></msub><mo>,</mo><mo>&#x2026;</mo><mo>,</mo><msub><mi>y</mi><mrow><msub><mi>u</mi><mn>1</mn></msub><mo>+</mo><mi>L</mi><mo>&#x2212;</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>y</mi><mrow><msub><mi>u</mi><mn>2</mn></msub></mrow></msub><mo>,</mo><mo>&#x2026;</mo><mo>)</mo><msub><mo>|</mo><mrow><mn>1</mn><mo>:</mo><mi>n</mi></mrow></msub><mo>,</mo><mspace width="1em"/><msub><mi>u</mi><mi>k</mi></msub><mo>&#x223C;</mo><mtext>U</mtext><mo>{</mo><mn>1</mn><mo>,</mo><mo>&#x2026;</mo><mo>,</mo><mi>n</mi><mo>&#x2212;</mo><mi>L</mi><mo>+</mo><mn>1</mn><mo>}</mo></math><span class="tag">(6.1)</span></div>
+<p class="small"><math><mi>B</mi><mo>=</mo><mn>2000</mn></math> resamples (<code>bootstrap_n</code>), fixed seed 20261113 for reproducibility. The 95% interval is the 2.5th to 97.5th percentile of the statistic over resamples. For a late-vs-early change, early and late are resampled independently and the change is computed per resample:</p>
+<div class="eq"><math display="block"><mi>&#x394;</mi><mo>%</mo><mo>=</mo><mn>100</mn><mo>&#xB7;</mo><mfrac><mrow><msub><mi>s</mi><mtext>late</mtext></msub><mo>&#x2212;</mo><msub><mi>s</mi><mtext>early</mtext></msub></mrow><msub><mi>s</mi><mtext>early</mtext></msub></mfrac><mo>,</mo><mspace width="1.5em"/><msub><mtext>CI</mtext><mn>95</mn></msub><mo>=</mo><msub><mtext>percentile</mtext><mrow><mn>2.5</mn><mo>,</mo><mn>97.5</mn></mrow></msub><mrow><mo>{</mo><mn>100</mn><mo>&#xB7;</mo><mfrac><mrow><msubsup><mi>s</mi><mtext>late</mtext><mrow><mo>*</mo><mi>b</mi></mrow></msubsup><mo>&#x2212;</mo><msubsup><mi>s</mi><mtext>early</mtext><mrow><mo>*</mo><mi>b</mi></mrow></msubsup></mrow><msubsup><mi>s</mi><mtext>early</mtext><mrow><mo>*</mo><mi>b</mi></mrow></msubsup></mfrac><mo>}</mo></mrow></math><span class="tag">(6.2)</span></div>
+<p class="small">Relative change is used for contact time and cadence; heart rate uses the absolute difference in bpm. Fewer than 10 values in a window gives <code>short_window</code> and no value.</p>
+
+<h2 id="s6b">Stage 6b · Metric definitions</h2>
+<h4>Heart-rate drift</h4>
+<p>Cardiovascular drift is a rise in heart rate while running speed stays constant <span class="src p">TA25 p.1</span>. Our measure of it <span class="src o">ours</span> is the least-squares slope of heart rate against time inside each steady segment, after the settle time and before the edge trim, with at least 120 samples:</p>
+<div class="eq"><math display="block"><mover><mi>&#x3B2;</mi><mo>^</mo></mover><mo>=</mo><mn>60</mn><mo>&#xB7;</mo><mfrac><mrow><munder><mo>&#x2211;</mo><mi>i</mi></munder><mo>(</mo><msub><mi>t</mi><mi>i</mi></msub><mo>&#x2212;</mo><mover><mi>t</mi><mo>&#xAF;</mo></mover><mo>)</mo><mo>(</mo><msub><mtext>HR</mtext><mi>i</mi></msub><mo>&#x2212;</mo><mover><mtext>HR</mtext><mo>&#xAF;</mo></mover><mo>)</mo></mrow><mrow><munder><mo>&#x2211;</mo><mi>i</mi></munder><msup><mrow><mo>(</mo><msub><mi>t</mi><mi>i</mi></msub><mo>&#x2212;</mo><mover><mi>t</mi><mo>&#xAF;</mo></mover><mo>)</mo></mrow><mn>2</mn></msup></mrow></mfrac><mtext> bpm/min</mtext><mo>,</mo><mspace width="1em"/><mi>t</mi><mo>&#x2208;</mo><mo>[</mo><msub><mi>T</mi><mtext>start</mtext></msub><mo>+</mo><mn>2</mn><mtext> min</mtext><mo>,</mo><mspace width="0.2em"/><msub><mi>T</mi><mtext>end</mtext></msub><mo>&#x2212;</mo><mn>15</mn><mtext> s</mtext><mo>]</mo></math><span class="tag">(6.3)</span></div>
+<p class="small">CI by block bootstrap of the slope (6.1). The run-level value is the sample-weighted mean of the segment slopes. Caveat <code>drift_measure_ours</code>: FM22 reports that drift "generally appears after approximately 15-20 min" (p.7, citing Wingo 2015, not read), so 15-minute reps may show little drift. TA25 is an opinion paper and gives no slope formula. TA25 also describes cardiac cost, HR divided by running speed, as a possible drift index (p.1); it is not computed yet.</p>
+<h4>Asymmetry</h4>
+<div class="eq"><math display="block"><mtext>SI</mtext><mo>=</mo><mfrac><mrow><msub><mi>X</mi><mi>R</mi></msub><mo>&#x2212;</mo><msub><mi>X</mi><mi>L</mi></msub></mrow><mrow><mn>0.5</mn><mo>(</mo><msub><mi>X</mi><mi>R</mi></msub><mo>+</mo><msub><mi>X</mi><mi>L</mi></msub><mo>)</mo></mrow></mfrac><mo>&#xD7;</mo><mn>100</mn><mo>%</mo><mspace width="2em"/><mi>&#x394;</mi><mtext>SI</mtext><mo>=</mo><mo>|</mo><msub><mtext>SI</mtext><mtext>late</mtext></msub><mo>|</mo><mo>&#x2212;</mo><mo>|</mo><msub><mtext>SI</mtext><mtext>early</mtext></msub><mo>|</mo><mtext> (percentage points)</mtext></math><span class="tag">(6.4)</span></div>
+<p class="small">The symmetry index is S21's Eq. 1 (p.2), applied to the window medians of contact time; positive means a longer right contact. S21's data were walking and stair joint angles (n = 34 analysed), not running contact time. G18 found that the symmetry angle ranks people identically to this index (r = 1.000) but gives much smaller values (3.1 ± 2.4% vs 9.8 ± 7.6%, p.624), and that the often-used 15% threshold comes from a 1991 paper (not read); so no "clinically significant" threshold is applied. No CI yet for <math><mi>&#x394;</mi><mtext>SI</mtext></math>.</p>
+<h4>Other metrics</h4>
+<div class="tablewrap"><table>
+  <tr><th>Metric</th><th>Definition</th><th>Origin</th></tr>
+  <tr><td>Cadence</td><td>Median of the running 20 s windows (4.2), per segment and window</td><td><span class="src o">ours</span>, L4 s.38 to 39</td></tr>
+  <tr><td>Contact, stride and swing time</td><td>Median of valid steps (5.4) per foot, per segment and window; skew rule applies to change metrics</td><td><span class="src p">F18</span></td></tr>
+  <tr><td>Foot-strike and pre-activation angle</td><td>Median over steps of (5.6), per foot</td><td><span class="src p">F20</span></td></tr>
+  <tr><td>Heart rate</td><td>Mean and maximum of strap samples per segment and window</td><td><span class="src o">ours</span></td></tr>
+  <tr><td>Session load</td><td><math><mtext>RPE</mtext><mo>&#xD7;</mo><mtext>minutes</mtext></math>, marker to marker (arbitrary units)</td><td><span class="src o">ours (session RPE)</span></td></tr>
+  <tr><td>Running time, stops</td><td>Running extent minus stops; count of stops of at least 10 s</td><td><span class="src o">ours</span></td></tr>
+</table></div>
+<p class="small">Rounding on output (contract section 3): ms, %, steps/min, km/h and degrees to 1 decimal place; bpm to whole numbers (changes to 0.1); bpm/min to 2; r to 2; ppm to whole numbers. The LLM must quote numbers as given.</p>
+
+<h2 id="s6c">Stage 6c · Contact time vs heart rate (RQ2)</h2>
+<p>Code: <code>relationships.py</code>. In the longest matched steady segment, from settle to edge trim, one value per minute: <math><msub><mi>x</mi><mi>t</mi></msub></math> = median contact time of valid steps (averaged over the feet available), <math><msub><mi>y</mi><mi>t</mi></msub></math> = mean heart rate. Both usually rise in a hard run, which alone would produce a large spurious correlation, so a linear trend is removed from each first <span class="ref">L4 s.26, s.31 to 35</span>. Then for lags <math><mi>k</mi><mo>=</mo><mo>&#x2212;</mo><mn>5</mn><mo>&#x2026;</mo><mn>5</mn></math> min:</p>
+<div class="eq"><math display="block"><msub><mi>r</mi><mi>k</mi></msub><mo>=</mo><mtext>corr</mtext><mo>(</mo><msub><mi>x</mi><mi>t</mi></msub><mo>,</mo><msub><mi>y</mi><mrow><mi>t</mi><mo>&#x2212;</mo><mi>k</mi></mrow></msub><mo>)</mo><mspace width="1.5em"/><msub><mi>n</mi><mtext>eff</mtext></msub><mo>=</mo><mi>n</mi><mo>&#xB7;</mo><mfrac><mrow><mn>1</mn><mo>&#x2212;</mo><msub><mi>&#x3C1;</mi><mi>x</mi></msub><msub><mi>&#x3C1;</mi><mi>y</mi></msub></mrow><mrow><mn>1</mn><mo>+</mo><msub><mi>&#x3C1;</mi><mi>x</mi></msub><msub><mi>&#x3C1;</mi><mi>y</mi></msub></mrow></mfrac><mspace width="1.5em"/><mtext>band</mtext><mo>=</mo><mo>&#xB1;</mo><mfrac><mn>1.96</mn><msqrt><msub><mi>n</mi><mtext>eff</mtext></msub></msqrt></mfrac></math><span class="tag">(6.5)</span></div>
+<p class="small"><math><msub><mi>&#x3C1;</mi><mi>x</mi></msub><mo>,</mo><msub><mi>&#x3C1;</mi><mi>y</mi></msub></math> are the lag-1 autocorrelations of the detrended series; <math><msub><mi>n</mi><mtext>eff</mtext></msub></math> is floored at 3. The effective-sample-size correction and band are a standard large-sample approximation <span class="src b">background</span>, not from a source read in this project. Positive <math><mi>k</mi></math> means contact time follows heart rate. The peak <math><mo>|</mo><msub><mi>r</mi><mi>k</mi></msub><mo>|</mo></math> is reported only if it clears the band, worded as an association within one run, never a cause; Granger-style lead–lag is predictive only <span class="ref">L4 s.36 to 37</span>. At least 15 usable minutes are required (<code>min_minutes</code>), so a 2 × 15 min session reports "not computed".</p>
+
+<!-- ============================================================ STAGE 7 -->
+<h2 id="s7">Stage 7 · Findings and the LLM check</h2>
+<p>Code: <code>findings.py</code> <span class="src o">ours</span>. Findings are generated by fixed rules from metrics with status <code>ok</code> or <code>caveat</code> only, in the order contact time, asymmetry, heart rate, HR drift, cadence, at most 8 (<code>max_findings</code>). Small changes are worded as "about the same": heart rate under 1 bpm, contact time and cadence under 0.1%. Each finding lists the metric IDs it uses.</p>
+<p><code>llm_input</code> holds the findings, the metric objects they cite plus three headline metrics, the plain-English text of the run-level caveats and of the caveats carried by those metrics, what was not measured, and the rules. No raw samples, per-minute series, device IDs or clock times leave the App.</p>
+<h4>Number traceability (RQ4)</h4>
+<p>Let <math><mi mathvariant="script">N</mi></math> be every number appearing anywhere in <code>llm_input</code> other than the finding texts, including numbers inside strings and their absolute values. For a text <math><mi>T</mi></math> (the pipeline's or the LLM's):</p>
+<div class="eq"><math display="block"><mtext>unmatched</mtext><mo>(</mo><mi>T</mi><mo>)</mo><mo>=</mo><mo>{</mo><mi>v</mi><mo>&#x2208;</mo><mtext>numbers</mtext><mo>(</mo><mi>T</mi><mo>)</mo><mo>:</mo><mi>v</mi><mo>&#x2209;</mo><mi mathvariant="script">N</mi><mo>}</mo></math><span class="tag">(7.1)</span></div>
+<p class="small">The pipeline's own findings must give an empty set (tested); any number the LLM writes that is not in <math><mi mathvariant="script">N</mi></math> counts as an invented claim.</p>
+
+<!-- ============================================================ EVIDENCE -->
+<h2 id="tests">Known-answer tests</h2>
+<p>43 automated tests (<code>uv run --with-requirements requirements.txt python -m pytest</code> in <code>analysis/</code>). The ones that check methods against a planted truth:</p>
+<div class="tablewrap"><table>
+  <tr><th>Stage</th><th>Planted truth</th><th>Result</th></tr>
+  <tr><td>1 Read</td><td>Pod file with a micros() wrap; 1 g on z; 10.01 °/s on x</td><td>Wrap unwrapped; units within 0.01</td></tr>
+  <tr><td>1 Read</td><td>Format v3 files: complete, no footer, bad CRC; BIN vs decoded Parquet</td><td>Flags correct; first-sample UTC exact; identical metadata</td></tr>
+  <tr><td>3 Sync</td><td>Two clocks with a known offset and drift, jumps at both ends</td><td>Drift recovered within 30 ppm</td></tr>
+  <tr><td>4 Segments</td><td>Synthetic session with known boundaries and stops</td><td>Boundaries placed at the planted changes</td></tr>
+  <tr><td>6 HR drift</td><td>0.5 bpm/min drift in two steady segments</td><td>Recovered within ±0.05 bpm/min</td></tr>
+  <tr><td>5 Gait</td><td>Synthetic foot pods with known IC and TC, two mounting angles</td><td>IC within 5 ms, contact time within 6 ms, mounting yaw within 2°</td></tr>
+  <tr><td>5–6 Gait</td><td>Contact time rising 214 → 234 ms (left), 214 → 244 ms (right) over 13 min</td><td>Detected as +4.1% and +6.0%, 95% CIs above zero</td></tr>
+  <tr><td>5c Angle</td><td>Known 20° sinusoidal pitch plus 3 °/s gyro bias</td><td>Recovered within 0.5°</td></tr>
+  <tr><td>6c Xcorr</td><td>Per-minute series with a planted 2 min lag</td><td>Lag 2 found; short segments and missing pods give reasons</td></tr>
+  <tr><td>7 Findings</td><td>Findings from metrics; one invented number added</td><td>No unmatched numbers; the invented one caught</td></tr>
+</table></div>
+<p class="small">Independent check on real data: a separate script reading the raw phone CSVs, without pipeline code, reproduced the pipeline's quality numbers exactly and confirmed the end markers on both phone runs. Stages 5 and 6 for pods are tested on synthetic data only until the first real pod run.</p>
+
+<h2 id="settings">All settings</h2>
+<p class="small">From <code>analysis/config/pipeline.toml</code> (config version 0.1). Changing any value changes the SHA-256 in every later output.</p>
+<div class="tablewrap"><table>
+  <tr><th>Section</th><th>Key settings</th></tr>
+  <tr><td><code>quality</code></td><td>gap_factor 1.5 · hr_gap_s 3 · rate_tolerance_pct 2 · clip_fraction_of_full_scale 0.99 · plateau_min_samples 3 · plateau floors 39.2 m/s², 8.7 rad/s · flatline_min_s 1 · HR 30 to 220 bpm</td></tr>
+  <tr><td><code>units_check</code></td><td>gravity 9.80665 ± 0.2 m/s² · ratio tolerance 15%</td></tr>
+  <tr><td><code>pod</code></td><td>±16 g · ±2000 °/s</td></tr>
+  <tr><td><code>sync</code></td><td>search_s 120 · landing spacing 0.30 to 0.80 s · quiet_s 1.5 · quiet_gap_s 0.5 · quiet_ratio 0.5 · flight below 3 m/s² · merge 0.10 s · min 0.04 s · landing search 0.25 s · landing ≥ 25 m/s² phone, 40 m/s² pod · xcorr ±1 s, r ≥ 0.5</td></tr>
+  <tr><td><code>cadence</code></td><td>window 20 s · hop 5 s · band 2.3 to 4 Hz · power ratio ≥ 8 · σ ≥ 3 m/s² · mask 4 s / 1 s, band 1.5 to 4 Hz, run ≥ 2.3 Hz · running fraction ≥ 0.8</td></tr>
+  <tr><td><code>segments</code></td><td>stop ≥ 10 s · run block ≥ 30 s · boundary search ±120 s · min shift 2 steps/min · cadence match ±3%</td></tr>
+  <tr><td><code>windows</code></td><td>settle 2 min · window 5 min · edge trim 15 s</td></tr>
+  <tr><td><code>stats</code></td><td>2,000 resamples · 60 s blocks · seed 20261113 · skew limit 1</td></tr>
+  <tr><td><code>gait</code></td><td>prefilter 30 Hz · stride window 5 s · lag 0.5 to 1.5 s · mid-swing cut-off 60% · mid-stance 30 to 45% · TC = t5 · static 1 s, gyro &lt; 0.15 rad/s, |a| within 0.5 of g · CT 100 to 450 ms · stride 0.5 to 1.5 s · validated 10 to 20 km/h (events), 8 to 16 km/h (angles)</td></tr>
+  <tr><td><code>relationships</code></td><td>max lag 5 min · at least 15 minutes</td></tr>
+  <tr><td><code>findings</code>, <code>input</code></td><td>max 8 findings · zip limit 1,000 MB unzipped</td></tr>
+</table></div>
+
+<h2 id="refs">References</h2>
+<p class="small">All read in full in this project; claim ledgers with quotations in <code>docs/analysis-design.md</code> sections 7 to 9.</p>
+<ul class="small">
+  <li><strong>F18</strong> Falbriard M, Meyer F, Mariani B, Millet GP, Aminian K (2018). Accurate estimation of running temporal parameters using foot-worn inertial sensors. <em>Frontiers in Physiology</em> 9:610. doi:10.3389/fphys.2018.00610</li>
+  <li><strong>F20</strong> Falbriard M, Meyer F, Mariani B, Millet GP, Aminian K (2020). Drift-free foot orientation estimation in running using wearable IMU. <em>Frontiers in Bioengineering and Biotechnology</em> 8:65. doi:10.3389/fbioe.2020.00065</li>
+  <li><strong>S21</strong> Siebers HL, Alrawashdeh W, Betsch M, Migliorini F, Hildebrand F, Eschweiler J (2021). Comparison of different symmetry indices for the quantification of dynamic joint angles. <em>BMC Sports Science, Medicine and Rehabilitation</em> 13:130. doi:10.1186/s13102-021-00355-4</li>
+  <li><strong>G18</strong> Glassbrook DJ, Fuller JT, Alderson JA, Wills JA, Doyle TLA (2018). The symmetry angle identifies less clinically relevant inter-limb asymmetries than the symmetry index in healthy adults. <em>36th Conference of the International Society of Biomechanics in Sports</em>, pp. 622 to 625. commons.nmu.edu/isbs/vol36/iss1/141</li>
+  <li><strong>TA25</strong> Takayama F, Aoyagi A (2025). Do heart rates of elite marathon runners exhibit room for drift? Implications for durability. <em>Frontiers in Sports and Active Living</em> 7:1571498. doi:10.3389/fspor.2025.1571498</li>
+  <li><strong>FM22</strong> Ferri Marini C, Federici A, Skinner JS, et al. (2022). Effect of steady-state aerobic exercise intensity and duration on the relationship between reserves of heart rate and oxygen uptake. <em>PeerJ</em> 10:e13190. doi:10.7717/peerj.13190</li>
+  <li><strong>L4</strong> DESE71003 Sensing and IoT, Lecture 4: data analysis (Imperial College London).</li>
+</ul>
+
+<footer>
+  <p><strong>Background knowledge used, flagged above:</strong> an accelerometer at rest reads +g along the upward axis; free fall gives near-zero acceleration magnitude in flight; parabolic interpolation of a spectral peak; the moving-block bootstrap; the effective-sample-size correction and 1.96/√n<sub>eff</sub> band for cross-correlation; the 2-minute HR settle time.</p>
+  <p>Not cited, because not read: Knapik et al. (1991), Wingo (2015), Zifchock et al. (2008), Shimazu et al. (2020), which the papers above cite. No personal health data is shown on this page. Pipeline <code>runpod 0.4.2</code>, 15 November 2026. <a href="pipeline-explainer.html">Back to the overview</a>.</p>
+</footer>
+</main>
+</div>
+</body>
+</html>
