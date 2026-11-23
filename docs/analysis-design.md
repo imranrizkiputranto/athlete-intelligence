@@ -11,6 +11,8 @@ Written by Claude Code (AI) for Imran. Lecture 4 citations are slide numbers (s.
 
 ## 1. What it does
 
+> **Design change (Imran, 23 Nov 2026):** the movement sensors are now two phones on the feet (Sensor Logger, about 100 Hz), read as left and right pods; heart rate comes from a COROS strap via a third phone in a thigh pocket. The ESP32 pods are future work. The pipeline handles both (pipeline 0.5.0); where this note says "pod", it applies to the foot phones too unless stated. See the project log Decisions row of 23 Nov and the worklog of 22 Nov.
+
 It turns one run's raw files into one JSON (`<run_id>.analysis.json`) that the dashboard shows and the LLM narrates. All the numbers are computed here, and the LLM only explains them (scope v0.4). Stages are separate modules, so each result can be traced back to its input, its code version and its config:
 
 ```mermaid
@@ -90,7 +92,7 @@ Pipeline 0.4.1 runs end to end on phone data; stages 5 and 6 for pods are tested
 7. **Small items:** run-notes template (`analysis/config/run_notes.example.json`) and processing time (`provenance.processing_s`) **built 14 Nov**; `analysis-output.md` v0.1 treated as in force as built (Imran, 14 Nov); no separate approval step.
 
 
-**Checklist for when the pod is ready (agreed with Imran, 14 Nov 2026)**
+**Checklist for when the pod is ready (agreed with Imran, 14 Nov 2026; pods are future work since 23 Nov)**
 
 First real pod run (two pods, phone and HR strap, jumps at both ends):
 - [ ] Calibration: the standing spell is found and the foot frame looks right on real data.

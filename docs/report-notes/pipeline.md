@@ -1,6 +1,8 @@
 # Report notes: data analysis pipeline
 
-*Written by the Pipeline thread (Claude Code), 17 Nov 2026; updated 22 Nov 2026 for pipeline 0.5.0 (foot phones). Read with the full files listed in section 7; this summary is an index, not a substitute.*
+*Written by the Pipeline thread (Claude Code), 17 Nov 2026; updated 22 Nov 2026 for pipeline 0.5.0 (foot phones) and 23 Nov for the design change. Read with the full files listed in section 7; this summary is an index, not a substitute.*
+
+> **Read first: the main design changed (Imran, 23 Nov).** The movement sensors are now **two iPhone 16 Pro phones strapped on top of the feet** (Sensor Logger, Accelerometer + Gravity + Gyroscope at about 100 Hz). Heart rate is a COROS strap recorded by a **third phone (iPhone 13) in a thigh pocket**. The three phones are aligned by the three-jump markers at the start and end of each run. The **ESP32 pods are future work**: their firmware, decoder, enclosure and contracts stay in the repo as the planned next step, not as the system that produced the results. Why: pod soldering stalled, and the 22 Nov two-phone runs went through every pipeline stage (section 4). Main consequences for the report: 100 Hz rather than 500 Hz (contact time compared within a run, not as an absolute value, caveat `ct_low_rate`); phone mass on the foot may change gait (judgement, not measured); foot placement chosen over the shin because the validated method is for the foot. Decision row: project log Decisions, 23 Nov. Sections below that mention pods describe the pod path that is now future work.
 
 ## 1. Scope and status
 
@@ -8,8 +10,8 @@
 - **Version (22 Nov):** `runpod` **0.5.0** (`analysis/runpod/__init__.py`), committed as `f1dec9a` (with 0.4.2, the pod format v3 reader); pages and these notes in `8fb7d67`. Not pushed.
 - **Stages built:** 1 readers, 2 quality, 3 sync, 4 running mask, cadence and segments, 5 gait events and foot angles, 6 metrics, 6c contact time vs HR cross-correlation, 7 findings and `llm_input`; plus `python -m runpod compare` (across-run table). Entry point for the App: `runpod.pipeline.analyse_run(pod_files, hr_files, ...)`.
 - **Runs on phone data today (Sensor Logger, phone in a thigh pocket):** stages 1 to 4, 6 (cadence, heart rate, HR drift, session load) and 7, on two real runs (22 Oct easy, 27 Oct threshold).
-- **Runs on foot phones (fallback, 22 Nov):** two iPhone 16 Pro in armbands on the feet, read as left and right pods, plus the HR phone in a thigh pocket. All stages run, including gait events, foot angles, asymmetry and the RQ2 cross-correlation (section 4).
-- **Waits for pod data:** checks of stage 5 on the 500 Hz pods themselves (pod landing threshold, calibration, footer counters on a real run). Pod stage 5 so far: synthetic data and foot phones. Pod 1's first real format-v3 files (RUN0003 to RUN0006, 15 Nov) are bench recordings of 0.2 to 32 s with no running; they have been read and quality-checked, not analysed (section 4).
+- **Runs on foot phones (main design since 23 Nov):** two iPhone 16 Pro in armbands on the feet, read as left and right pods, plus the HR phone in a thigh pocket. All stages run, including gait events, foot angles, asymmetry and the RQ2 cross-correlation (section 4).
+- **Pods (future work):** checks of stage 5 on the 500 Hz pods themselves (pod landing threshold, calibration, footer counters on a real run). Pod stage 5 so far: synthetic data and foot phones. Pod 1's first real format-v3 files (RUN0003 to RUN0006, 15 Nov) are bench recordings of 0.2 to 32 s with no running; they have been read and quality-checked, not analysed (section 4).
 
 ## 2. Method summary
 
