@@ -154,11 +154,35 @@ def synchronise(streams: list[Stream], cfg: Config) -> dict:
     for s in streams:
         clocks.setdefault(s.clock, []).append(s)
 
+    caveats: list[str] = []
     markers: dict[str, dict] = {}
     for s in imu:
         markers[s.name] = {"start": find_marker(s, cfg, "start"), "end": find_marker(s, cfg, "end")}
 
-    caveats: list[str] = []
+    # Marker transfer: a phone that missed a set of jumps that another phone found gets it from
+    # there: the other phone's landing time, moved across by wall-clock time, then refined by
+    # cross-correlating the |a| envelopes (as for offsets below). Needs both UTC start times.
+    # 24 Nov: the foot rule missed the right foot's start jumps and the left foot's end jumps.
+    for s in imu:
+        for where in ("start", "end"):
+            if markers[s.name][where] is not None or not s.t0_utc_ns:
+                continue
+            donors = [o for o in imu if o is not s and markers[o.name][where] and o.t0_utc_ns]
+            best = None
+            for o in donors:
+                t_o = markers[o.name][where]["jumps_t_s"][0]
+                guess = t_o + (o.t0_utc_ns - s.t0_utc_ns) / 1e9
+                t_s, r = _xcorr_refine(o, s, t_o, guess, cfg)
+                if r >= cfg["sync"]["xcorr_min_r"] and (best is None or r > best[1]):
+                    best = (t_s, r, o.name, t_o)
+            if best:
+                t_s, r, donor, t_o = best
+                shift = t_s - markers[donor][where]["jumps_t_s"][0]
+                markers[s.name][where] = {
+                    "jumps_t_s": [round(x + shift, 3) for x in markers[donor][where]["jumps_t_s"]],
+                    "transferred_from": donor, "xcorr_r": round(r, 2)}
+                caveats.append("marker_transferred")
+
     ref_m = markers[ref.name]
     ref_start = ref_m["start"]["jumps_t_s"][0] if ref_m["start"] else None
     zero = ref_start if ref_start is not None else float(ref.data["t_s"].iloc[0])

@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Running Pod Pipeline</title>
 <!--
-  How the Running Pod analysis pipeline (runpod 0.5.0) turns raw sensor files into the
+  How the Running Pod analysis pipeline (runpod 0.6.0) turns raw sensor files into the
   structured JSON the dashboard and the LLM use. Self-contained: no network needed.
-  Figures in the stage sections are schematic or illustrative. The worked example uses the project author's own movement data from 22 November 2026; heart rate appears only as summary numbers.
+  Figures in the stage sections are schematic or illustrative. The worked examples use the project author's own movement data from 22 and 24 November 2026; heart rate appears only as summary numbers.
   Sources: docs/analysis-design.md (methods, claim ledgers), docs/contracts/analysis-output.md,
   analysis/config/pipeline.toml.
-  Written by Claude Code (AI), 2026-11-14; reframed for the two-phone design with a worked example 2026-11-23.
+  Written by Claude Code (AI), 2026-11-14; reframed for the two-phone design with a worked example 2026-11-23; 24 Nov messy-run example 2026-11-25.
 -->
 <style>
   :root {
@@ -109,13 +109,13 @@
 <div class="wrap">
 
 <header class="hero">
-  <div class="eyebrow">Load-Aware Run Coach · DESE71003 · pipeline 0.5.0</div>
+  <div class="eyebrow">Load-Aware Run Coach · DESE71003 · pipeline 0.6.0</div>
   <h1>How the data analysis pipeline works</h1>
   <p class="lede">The pipeline takes the raw files from a run (two phones strapped on the feet, and a heart-rate strap recorded by a third phone) and turns them into one structured JSON file. The dashboard draws from that file, and an LLM writes the runner's summary from a small, checked part of it. This page walks through every step, what it measures and where the method comes from.</p>
   <nav class="toc" aria-label="Contents">
     <a href="#big-picture">Big picture</a><a href="#inputs">Inputs</a><a href="#s1">1 Read</a><a href="#s2">2 Quality</a>
     <a href="#s3">3 Sync</a><a href="#s4">4 Cadence &amp; segments</a><a href="#s5">5 Gait</a><a href="#s6">6 Metrics</a>
-    <a href="#s7">7 Findings</a><a href="#example">Real run</a><a href="#output">Output &amp; LLM</a><a href="#trust">Why trust it</a><a href="#limits">Limits</a>
+    <a href="#s7">7 Findings</a><a href="#example">Real run</a><a href="#messy">Messy run</a><a href="#output">Output &amp; LLM</a><a href="#trust">Why trust it</a><a href="#limits">Limits</a>
   </nav>
   <a class="deeplink" href="pipeline-methods.html">Full methods, equations and references →</a>
 </header>
@@ -250,6 +250,7 @@
 
 <h3>Segments and early vs late windows</h3>
 <p>The run notes give the planned speeds, for example "warm-up at 7.2 km/h, 15 min at 10.9 km/h, 3 min recovery, 15 min at 10.9 km/h". The pipeline lays that schedule over the measured running and snaps each boundary to the nearest real stop or cadence change. Each detected stop is used by one boundary only.</p>
+<p>Only the time between the start jumps and the end jumps counts: the half minute of putting phones in place before the jumps, and of stopping everything after them, is never used. A stop is any spell of 10 seconds or more without the running rhythm, for example to re-strap a phone. Stops, and the 2 minutes after each one while heart rate settles back, are left out of heart-rate drift and of the comparison windows; the worked example below shows a run with five of them.</p>
 <p>To ask "did anything change as the run went on?", it compares two windows at the same pace, so speed differences can't explain the change. The early window is 5 minutes, starting 2 minutes into the first segment at the most common speed (letting HR settle). The late window is the last 5 minutes of the last segment at that speed, with the final 15 seconds left out because boundaries are only accurate to about ±10 s.</p>
 
 <figure>
@@ -364,6 +365,7 @@
 <figcaption>Real data, left foot, 20 s window starting 10 min into the run. A foot sensor sees one cycle per stride, so the search band (shaded) is the step band halved (1.15 to 2 Hz) and the result is doubled. The largest peak, at twice the stride frequency, and the smaller ones further right are harmonics: the foot's motion within one stride is not a pure sine. The search band keeps the stride peak and excludes them.</figcaption>
 </figure>
 
+<p class="small muted">Numbers in this example are from the run's output written by pipeline 0.5.0 on 22 November. Pipeline 0.6.0 (24 November) treats the last minute of a run without end jumps as set-up and refreshes each phone's frame every minute; on this run that moves the results by less than half a percentage point.</p>
 <p>Running lasted 29.8 minutes (from 40.6 s to 1825.6 s on the run clock) with no stops, at a median cadence of 169.5 steps/min. With no speed times in the run notes, the early and late windows were matched by cadence: 168.4 and 169.2 steps/min.</p>
 
 <h3>Stage 5: every stride, on both feet</h3>
@@ -404,6 +406,35 @@
 
 <p>Mirrored, the right foot seemed to land without the usual dip, a quarter of left steps got a toe-off 140 ms late, and the right foot appeared to drop strides. It looked like an asymmetric gait. Comparing the average stride with the shape published by Falbriard et al. (2018) showed it was the sign; one line in the reader fixed all three symptoms. The lesson for the report: check the signal against the method's known shape before interpreting it.</p>
 
+<h2 id="messy">A messy run: 24 November, 10.5 km/h</h2>
+<p>Real runs go wrong. On this one the armbands were not laced in, so the phones slipped and the runner stopped five times to re-strap them; it also took 20 to 30 seconds to place and lock the phones before the start jumps and after the end jumps. Three things had to be handled. Output: <code>data/processed/runs/2026-11-24_2102_steady-run/</code>.</p>
+
+<h3>1. Finding the stops: rhythm, not orientation</h3>
+<p>Every second, the pipeline looks at the last 4 seconds of the reference foot phone and asks two questions: is there a regular beat at running cadence, and is there enough movement? While running, yes. While fiddling with a phone the beat disappears, even if the feet shift around. Ten seconds or more without the beat is a stop. Here it found five: at 9:19 (26 s), 10:14 (23 s), 16:27 (15 s), 19:56 (82 s) and 26:17 (12 s). Orientation is not what decides a stop; it is watched separately, below.</p>
+
+<h3>2. Leaving the stops out</h3>
+<figure>
+<svg viewBox="0 0 880 250" role="img" aria-label="24 Nov run: running with five stops, the clean pieces used for heart rate and the early and late windows"><defs><pattern id="hatch24" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" style="stroke:var(--amber);stroke-width:1.5"/></pattern></defs><text x="70" y="30" font-size="12" class="mut">running, found from the foot's rhythm (grey = stop)</text><rect class="boxg" x="88.6" y="38" width="746.0" height="22" rx="3"/><rect x="326.3" y="38" width="11.9" height="22" style="fill:var(--muted)"/><rect x="351.5" y="38" width="10.6" height="22" style="fill:var(--muted)"/><rect x="522.7" y="38" width="6.9" height="22" style="fill:var(--muted)"/><rect x="618.6" y="38" width="37.6" height="22" style="fill:var(--muted)"/><rect x="793.4" y="38" width="5.5" height="22" style="fill:var(--muted)"/><text x="70" y="92" font-size="12" class="mut">used for heart-rate drift and the windows (hatched = 2 min to settle)</text><rect x="88.6" y="100" width="746.0" height="22" fill="url(#hatch24)" opacity="0.55"/><rect class="boxa" x="143.7" y="100" width="182.6" height="22" rx="3"/><rect class="boxa" x="417.1" y="100" width="105.5" height="22" rx="3"/><rect class="boxa" x="584.6" y="100" width="34.0" height="22" rx="3"/><rect class="boxa" x="711.3" y="100" width="82.1" height="22" rx="3"/><text x="70" y="154" font-size="12" class="mut">early and late windows, 5 min each</text><rect class="boxw" x="143.7" y="162" width="137.6" height="22" rx="3"/><rect class="boxw" x="501.1" y="162" width="21.6" height="22" rx="3"/><rect class="boxw" x="584.6" y="162" width="34.0" height="22" rx="3"/><rect class="boxw" x="711.3" y="162" width="82.1" height="22" rx="3"/><text x="212.5" y="177" text-anchor="middle" font-size="11">early</text><text x="752.3" y="177" text-anchor="middle" font-size="11">late</text><line class="axis" x1="70" y1="200" x2="850" y2="200"/><text x="70.0" y="216" text-anchor="middle" font-size="11" class="mut">0</text><text x="207.6" y="216" text-anchor="middle" font-size="11" class="mut">5</text><text x="345.3" y="216" text-anchor="middle" font-size="11" class="mut">10</text><text x="482.9" y="216" text-anchor="middle" font-size="11" class="mut">15</text><text x="620.6" y="216" text-anchor="middle" font-size="11" class="mut">20</text><text x="758.2" y="216" text-anchor="middle" font-size="11" class="mut">25</text><text x="460.0" y="236" text-anchor="middle" font-size="12" class="mut">minutes after the start jumps (set-up before them is never used)</text></svg>
+<figcaption>Real data. Top: running, with the five stops in grey. Middle: what heart-rate drift and the windows may use: the first 2 minutes, every stop and the 2 minutes after each (hatched) are skipped, because heart rate dips while standing and needs time to climb back. Bottom: the early window (one piece) and the late window (three pieces).</figcaption>
+</figure>
+<p>Heart-rate drift is one straight line through the blue pieces only. Before this was added, standing still pulled the line down (−0.07 bpm/min, with a finding that contradicted itself); now it reads +0.05 bpm/min. The late window is collected backwards from the end, skipping stops and settle time: 2 min 59 s, then 1 min 14 s, then 47 s, exactly 5 minutes. Contact time and cadence use the same windows, so every comparison is made on the same stretches. The contact-time-versus-heart-rate check needs one unbroken 15-minute stretch; the longest here was 6 minutes, so the output says "not computed" and why.</p>
+
+<h3>3. Following the slip</h3>
+<p>To find landing and toe-off, the pipeline needs to know which way is up for the foot. It learns that from the still moment before the jumps; if the phone then tilts on the foot, that reference goes wrong. So, like re-checking a spirit level, it asks each phone every minute which way gravity points (iOS keeps a running estimate from all its sensors), at that minute's quietest moments, when the foot is flat on the ground. That direction is "up" for the minute's strides. On 22 November, with the phones laced in, this matched the standing calibration within 2 to 5 degrees for 30 minutes.</p>
+<figure>
+<svg viewBox="0 0 880 256" role="img" aria-label="Tilt of each foot phone versus its start, per minute of running on 24 Nov"><line class="axis" x1="70" y1="20" x2="70" y2="190"/><line class="axis" x1="70" y1="190" x2="850" y2="190"/><rect x="329.4" y="20" width="12.1" height="170" style="fill:var(--muted);opacity:0.25"/><rect x="354.9" y="20" width="10.7" height="170" style="fill:var(--muted);opacity:0.25"/><rect x="528.1" y="20" width="7.0" height="170" style="fill:var(--muted);opacity:0.25"/><rect x="625.1" y="20" width="38.1" height="170" style="fill:var(--muted);opacity:0.25"/><rect x="802.0" y="20" width="5.6" height="170" style="fill:var(--muted);opacity:0.25"/><line class="grid" x1="70" y1="190.0" x2="850" y2="190.0"/><text x="64" y="194.0" text-anchor="end" font-size="11" class="mut">0°</text><line class="grid" x1="70" y1="147.5" x2="850" y2="147.5"/><text x="64" y="151.5" text-anchor="end" font-size="11" class="mut">10°</text><line class="grid" x1="70" y1="105.0" x2="850" y2="105.0"/><text x="64" y="109.0" text-anchor="end" font-size="11" class="mut">20°</text><line class="grid" x1="70" y1="62.5" x2="850" y2="62.5"/><text x="64" y="66.5" text-anchor="end" font-size="11" class="mut">30°</text><line class="grid" x1="70" y1="20.0" x2="850" y2="20.0"/><text x="64" y="24.0" text-anchor="end" font-size="11" class="mut">40°</text><text x="70.0" y="204" text-anchor="middle" font-size="11" class="mut">0</text><text x="209.3" y="204" text-anchor="middle" font-size="11" class="mut">5</text><text x="348.6" y="204" text-anchor="middle" font-size="11" class="mut">10</text><text x="487.9" y="204" text-anchor="middle" font-size="11" class="mut">15</text><text x="627.1" y="204" text-anchor="middle" font-size="11" class="mut">20</text><text x="766.4" y="204" text-anchor="middle" font-size="11" class="mut">25</text><path class="ln"  d="M89.5,179.4 L114.6,170.9 L142.4,172.6 L170.3,177.2 L195.4,180.7 L223.2,187.9"/><path class="ln"  d="M276.1,160.7 L304.0,118.6"/><path class="ln"  d="M365.3,136.0 L393.1,125.4 L421.0,116.1 L446.1,108.8 L473.9,103.3"/><path class="ln"  d="M535.2,108.8 L565.9,94.8 L596.5,85.9 L663.4,139.0 L691.2,78.6 L719.1,64.2 L746.9,56.6 L774.8,54.0 L808.2,39.6"/><path class="ln2" style="stroke-dasharray:6 4" d="M89.5,177.7 L114.6,168.3 L142.4,156.0 L170.3,140.3 L195.4,127.1 L223.2,121.6 L248.3,113.9 L276.1,114.8 L304.0,84.2 L343.0,111.0 L365.3,108.4 L393.1,105.8 L421.0,101.2 L446.1,97.3 L473.9,93.1 L501.8,91.4 L535.2,90.6 L565.9,91.0 L596.5,88.4 L663.4,90.6 L691.2,88.4 L719.1,87.6 L746.9,86.7 L774.8,85.5 L808.2,77.4"/><text x="248.3" y="32" text-anchor="middle" font-size="12" style="fill:var(--plot)">×</text><text x="343.0" y="32" text-anchor="middle" font-size="12" style="fill:var(--plot)">×</text><text x="501.8" y="32" text-anchor="middle" font-size="12" style="fill:var(--plot)">×</text><text x="460.0" y="222" text-anchor="middle" font-size="12" class="mut">minutes after the start jumps</text><line class="ln" x1="560" y1="238" x2="585" y2="238"/><text x="592" y="242" font-size="12">left phone (× = pause, ignored)</text><line class="ln2" style="stroke-dasharray:6 4" x1="330" y1="238" x2="355" y2="238"/><text x="362" y="242" font-size="12">right phone</text><text x="80" y="242" font-size="12" class="mut">grey bands = stops</text></svg>
+<figcaption>Real data: how far each phone had tilted from its starting position, per minute of running. The right phone slipped steadily to about 27°; the left to 35°, with a re-strap visible in the long stop at minute 20. Three left-foot minutes caught a pause to fix the phone instead of stance (readings of 62°, 110° and 104°): a minute that disagrees with both neighbours by more than 15° takes their average instead.</figcaption>
+</figure>
+<div class="tablewrap"><table>
+  <tr><th>Contact time, late vs early</th><th>Left</th><th>Right</th></tr>
+  <tr><td>One frame for the whole run</td><td>+0.7%</td><td>−1.3%</td></tr>
+  <tr><td>Frame refreshed every minute (0.6.0)</td><td>+4.1% (CI 2.6 to 5.3)</td><td>+0.5% (CI −0.8 to 1.5)</td></tr>
+</table></div>
+<p>The refresh shifts the result by 1 to 3 percentage points, as much as the effect being looked for. It cannot undo everything: the left foot's per-minute contact time still partly rises and falls with that phone's tilt, so every contact-time number from this run carries the caveat <code>sensor_moved</code>, and the laced-in 22 November run remains the better evidence. The practical lesson is the simplest one: lace the armbands in.</p>
+
+<h3>Two smaller fixes</h3>
+<p>The right foot missed the start jumps and the left foot missed the end jumps (clear landings, but airborne dips too short to count). A phone that misses a set now takes it from a phone that found it, by the wall clock and then by matching the signals, so all three phones had both markers and clock drift could be corrected. And the foot calibration now uses the last still moment before the jumps (on the start line), not the first second of the recording, which on this run was set-up.</p>
+
 <h2 id="output">The output, and what the LLM sees</h2>
 <figure>
 <svg viewBox="0 0 880 300" role="img" aria-label="The analysis JSON contains many sections; only the llm_input block is sent to the LLM, and every number in the LLM's text is checked against it">
@@ -436,7 +467,7 @@
 
 <h2 id="trust">Why the numbers can be trusted</h2>
 <div class="grid g2">
-  <div class="tile"><h4>Known-answer tests</h4><p>Synthetic runs with planted values: clock drift recovered within 30 ppm, a planted 0.5 bpm/min HR drift recovered, landing times within 5 ms and contact time within 6 ms, a 20° foot pitch within 0.5° despite gyro bias, a planted 2-minute lag found; at 100 Hz, a planted 20 ms contact-time rise recovered within 3 ms. 48 automated tests in all.</p></div>
+  <div class="tile"><h4>Known-answer tests</h4><p>Synthetic runs with planted values: clock drift recovered within 30 ppm, a planted 0.5 bpm/min HR drift recovered, landing times within 5 ms and contact time within 6 ms, a 20° foot pitch within 0.5° despite gyro bias, a planted 2-minute lag found; at 100 Hz, a planted 20 ms contact-time rise recovered within 3 ms. 53 automated tests in all, including set-up time, stops, a missed marker and a slipping phone.</p></div>
   <div class="tile"><h4>Independent check</h4><p>A separate script, written without the pipeline's code, read the raw phone files and reproduced the pipeline's quality numbers exactly. The same approach confirmed the jump markers on both phone runs.</p></div>
   <div class="tile"><h4>Traceability</h4><p>Each output records the pipeline version, git commit, settings fingerprint and a fingerprint of every input file, so a result can be reproduced or questioned later.</p></div>
   <div class="tile"><h4>Methods from sources read in full</h4><p>Gait events and foot angles from Falbriard 2018 and 2020; asymmetry from Siebers 2021; the HR drift idea from Takayama and Aoyagi 2025. Statistical methods follow Lecture 4: sampling and Nyquist, distributions and skew, spectra, autocorrelation and interpreting cross-correlation.</p></div>
@@ -446,6 +477,7 @@
 <div class="tablewrap"><table>
   <tr><th>Limit</th><th>Effect</th></tr>
   <tr><td>Phones sample at about 100 Hz; the gait method was validated at 500 Hz with a sensor fixed to the shoe, at 10 to 20 km/h</td><td>Contact time is compared within a run (early vs late), not as an absolute value; runs below 10 km/h are flagged</td></tr>
+  <tr><td>Armband phones can slip on the foot</td><td>The frame follows the slip minute by minute, but contact-time changes of a few percent may partly reflect it (caveat <code>sensor_moved</code>); lace the armbands in</td></tr>
   <tr><td>A phone on the foot is heavier than a pod</td><td>It may change how the runner moves (a judgement, not measured)</td></tr>
   <tr><td>No independent reference for contact time</td><td>Accuracy relies on the published validation, not a check of our own</td></tr>
   <tr><td>Treadmill speed is typed in, not measured</td><td>Matched pace is only as good as the run notes</td></tr>
@@ -459,7 +491,7 @@
 <footer>
   <p><strong>Sources read in full.</strong> Falbriard M et al. (2018) <em>Front. Physiol.</em> 9:610, doi:10.3389/fphys.2018.00610 · Falbriard M et al. (2020) <em>Front. Bioeng. Biotechnol.</em> 8:65, doi:10.3389/fbioe.2020.00065 · Siebers HL et al. (2021) <em>BMC Sports Sci. Med. Rehabil.</em> 13:130, doi:10.1186/s13102-021-00355-4 · Takayama F, Aoyagi A (2025) <em>Front. Sports Act. Living</em> 7:1571498, doi:10.3389/fspor.2025.1571498 · Ferri Marini C et al. (2022) <em>PeerJ</em> 10:e13190, doi:10.7717/peerj.13190 · DESE71003 Lecture 4 (data analysis).</p>
   <p>Background knowledge, flagged: the significance band for the cross-correlation uses a standard large-sample approximation (1.96 ÷ √n<sub>eff</sub>), not taken from a source read in this project.</p>
-  <p>Figures in the stage sections are schematic or illustrative. The worked example uses the project author's own movement data from 22 November 2026; heart rate appears only as summary numbers. Pipeline <code>runpod 0.5.0</code>, 23 November 2026. Full methods: <a href="pipeline-methods.html">pipeline-methods.html</a>.</p>
+  <p>Figures in the stage sections are schematic or illustrative. The worked example uses the project author's own movement data from 22 November 2026; heart rate appears only as summary numbers. Pipeline <code>runpod 0.6.0</code>, 25 November 2026. Full methods: <a href="pipeline-methods.html">pipeline-methods.html</a>.</p>
 </footer>
 
 </div>

@@ -83,8 +83,16 @@ def _ci(samples: np.ndarray) -> tuple[float, float]:
 
 
 # ---------------------------------------------------------------- series selection
-def _window(df: pd.DataFrame, a: float, b: float, col: str) -> tuple[np.ndarray, np.ndarray]:
-    w = df[(df.t_run_s >= a) & (df.t_run_s <= b)]
+def _window(df: pd.DataFrame, a: float, b: float, col: str, spans=None) -> tuple[np.ndarray, np.ndarray]:
+    """Samples in [a, b], or in the union of `spans` when given (windows cut around stops)."""
+    t = df.t_run_s.to_numpy()
+    if spans:
+        m = np.zeros(len(t), bool)
+        for s0, s1 in spans:
+            m |= (t >= s0) & (t <= s1)
+    else:
+        m = (t >= a) & (t <= b)
+    w = df[m]
     return w.t_run_s.to_numpy(), w[col].to_numpy(dtype=float)
 
 
@@ -122,9 +130,13 @@ def compute_metrics(seg: dict, cad: pd.DataFrame, hr: pd.DataFrame | None, *, fo
     out.append(metric("cadence_spm.whole.both", "Cadence, whole run (median)", w.cadence_spm.median() if len(w) else None,
                       "steps/min", len(w), caveats=move_cav, method=cad_method))
     if hr is not None:
-        th, yh = _window(hr, running["t_start_s"], running["t_end_s"], "hr_bpm")
+        run_spans = [[running["t_start_s"], running["t_end_s"]]]
+        for a0, b0 in running["stops"]:                       # stops are not running
+            run_spans = [p for x in run_spans for p in ([x] if b0 <= x[0] or a0 >= x[1] else
+                         [q for q in ([x[0], a0], [b0, x[1]]) if q[1] > q[0]])]
+        th, yh = _window(hr, 0, 0, "hr_bpm", spans=run_spans)
         out.append(metric("hr_mean_bpm.whole.both", "Mean heart rate while running", yh.mean() if len(yh) else None,
-                          "bpm", len(yh), method="mean of strap samples from start to end of running"))
+                          "bpm", len(yh), method="mean of strap samples while running (stops left out)"))
         out.append(metric("hr_max_bpm.whole.both", "Highest heart rate while running", yh.max() if len(yh) else None,
                           "bpm", len(yh), method="maximum strap sample while running"))
 
@@ -137,11 +149,12 @@ def compute_metrics(seg: dict, cad: pd.DataFrame, hr: pd.DataFrame | None, *, fo
         out.append(metric(f"cadence_spm.{s['id']}.both", f"Cadence, {s['label']} (median)",
                           np.median(yc) if len(yc) else None, "steps/min", len(yc), caveats=move_cav, method=cad_method))
         if hr is not None:
-            th, yh = _window(hr, a, b, "hr_bpm")
+            th, yh = _window(hr, a, b, "hr_bpm", spans=s.get("clean"))
             out.append(metric(f"hr_mean_bpm.{s['id']}.both", f"Mean heart rate, {s['label']}",
-                              yh.mean() if len(yh) else None, "bpm", len(yh), method="mean of strap samples"))
+                              yh.mean() if len(yh) else None, "bpm", len(yh),
+                              method="mean of strap samples" + (" (stops left out)" if s.get("stops_inside") else "")))
             if s["kind"] == "steady":
-                th2, yh2 = _window(hr, a + settle, b - trim, "hr_bpm")
+                th2, yh2 = _window(hr, a + settle, b - trim, "hr_bpm", spans=s.get("clean_settled"))
                 if len(yh2) >= 120:
                     slope = np.polyfit(th2, yh2, 1)[0] * 60
                     bs = boot_slope(th2, yh2, _block_len(th2, block_s), cfg, rng) * 60
@@ -149,8 +162,9 @@ def compute_metrics(seg: dict, cad: pd.DataFrame, hr: pd.DataFrame | None, *, fo
                                       f"Heart-rate drift within {s['label']}", slope, "bpm/min", len(yh2),
                                       ci=_ci(bs), caveats=["drift_measure_ours"],
                                       method=(f"least-squares slope of HR vs time after the first "
-                                              f"{cfg['windows']['settle_min']:g} min, last {trim:g} s left out; moving-block bootstrap "
-                                              f"95% CI ({block_s:g} s blocks)"),
+                                              f"{cfg['windows']['settle_min']:g} min, last {trim:g} s left out"
+                                              f"{'; stops and ' + format(cfg['windows'].get('resettle_min', cfg['windows']['settle_min']), 'g') + ' min after each left out' if s.get('stops_inside') else ''}"
+                                              f"; moving-block bootstrap 95% CI ({block_s:g} s blocks)"),
                                       segment=s["id"], hr_start_bpm=_r(yh2[: 60].mean(), "bpm"),
                                       hr_end_bpm=_r(yh2[-60:].mean(), "bpm")))
 
@@ -176,8 +190,10 @@ def compute_metrics(seg: dict, cad: pd.DataFrame, hr: pd.DataFrame | None, *, fo
         matched = [s for s in segs if s["id"] in win["matched_segments"]]
         if len(matched) >= 2 and hr is not None:
             f, la = matched[0], matched[-1]
-            ef = {"t_start_s": f["t_start_s"] + settle, "t_end_s": f["t_end_s"] - trim, "segment_label": f["label"]}
-            el = {"t_start_s": la["t_start_s"] + settle, "t_end_s": la["t_end_s"] - trim, "segment_label": la["label"]}
+            ef = {"t_start_s": f["t_start_s"] + settle, "t_end_s": f["t_end_s"] - trim, "segment_label": f["label"],
+                  "intervals": f.get("clean_settled")}
+            el = {"t_start_s": la["t_start_s"] + settle, "t_end_s": la["t_end_s"] - trim, "segment_label": la["label"],
+                  "intervals": la.get("clean_settled")}
             _diff_metrics(out, "hr_mean_bpm", "Heart rate", hr, "hr_bpm", ef, el, "bpm", False, match_cav, cfg, rng,
                           block_s, skew_limit, "strap samples", scope="last_vs_first_steady",
                           names=("first_steady", "last_steady"))
@@ -204,8 +220,8 @@ def compute_metrics(seg: dict, cad: pd.DataFrame, hr: pd.DataFrame | None, *, fo
 
 def _diff_metrics(out, qty, name, df, col, e, l, unit, relative, cav, cfg, rng, block_s, skew_limit, src,
                   scope="late_vs_early", names=("early", "late"), side="both"):
-    te, ye = _window(df, e["t_start_s"], e["t_end_s"], col)
-    tl, yl = _window(df, l["t_start_s"], l["t_end_s"], col)
+    te, ye = _window(df, e["t_start_s"], e["t_end_s"], col, spans=e.get("intervals"))
+    tl, yl = _window(df, l["t_start_s"], l["t_end_s"], col, spans=l.get("intervals"))
     if len(ye) < 10 or len(yl) < 10:
         out.append(metric(f"{qty}.{scope}.{side}", f"{name} change, {scope.replace('_', ' ')}", None,
                           "%" if relative else unit, None, caveats=cav + ["short_window"]))
@@ -253,6 +269,7 @@ def compute_gait_metrics(out: list[dict], seg: dict, steps: dict[str, pd.DataFra
                  else ["no_speed_matched_by_cadence"] if win else [])
     low_rate = cfg["gait"].get("low_rate_below_hz", 0)
     any_low = False
+    any_moved = False
     for side, st in steps.items():
         v = st[st.valid].rename(columns={"t_ic": "t_run_s"})
         if v.empty:
@@ -260,6 +277,9 @@ def compute_gait_metrics(out: list[dict], seg: dict, steps: dict[str, pd.DataFra
         side_low = st.attrs.get("sample_hz", 500.0) < low_rate
         any_low = any_low or side_low
         side_cav = base_cav + (["ct_low_rate"] if side_low else [])
+        if st.attrs.get("tilt_max_deg", 0) > cfg["gait"].get("moved_caveat_deg", 10.0):
+            side_cav = side_cav + ["sensor_moved"]
+            any_moved = True
         feat = st["tc_feature"].mode().iat[0] if "tc_feature" in st and len(st) else "t5"
         method = (f"median over valid steps; {GAIT_REF}; TC feature used: {feat}"
                   f"{'; sub-sample event times at ' + format(st.attrs['sample_hz'], '.0f') + ' Hz' if side_low else ''}")
@@ -296,6 +316,8 @@ def compute_gait_metrics(out: list[dict], seg: dict, steps: dict[str, pd.DataFra
 
     if any_low:
         base_cav = base_cav + ["ct_low_rate"]
+    if any_moved:
+        base_cav = base_cav + ["sensor_moved"]
     if {"left", "right"} <= set(steps) and win:
         # left vs right: symmetry index, Siebers et al. 2021 Eq. 1 (p.2), per window
         for nm in ("early", "late"):

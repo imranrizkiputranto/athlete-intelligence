@@ -58,13 +58,18 @@ def contact_vs_hr(steps: dict[str, pd.DataFrame], hr: pd.DataFrame | None, seg: 
     if not matched:
         return base | {"status": "not_computed", "reason": "no steady segment at matched pace"}
     settle = cfg["windows"]["settle_min"] * 60
-    longest = max(matched, key=lambda s: s["t_end_s"] - s["t_start_s"])
-    a, b = longest["t_start_s"] + settle, longest["t_end_s"] - cfg["windows"]["edge_trim_s"]
+    # One unbroken stretch is needed: per-minute series with a stop in the middle would put a
+    # gap into the lags. Use the longest clean stretch (stops and the minutes after them removed).
+    stretches = [(seg_["id"], p) for seg_ in matched for p in
+                 (seg_.get("clean_settled") or [[seg_["t_start_s"] + settle, seg_["t_end_s"] - cfg["windows"]["edge_trim_s"]]])]
+    sid, (a, b) = max(stretches, key=lambda x: x[1][1] - x[1][0])
+    longest = next(s_ for s_ in matched if s_["id"] == sid)
     edges = np.arange(a, b - 59.999, 60.0)
     if len(edges) < c["min_minutes"]:
         return base | {"status": "not_computed", "segment": longest["id"], "n_minutes": int(len(edges)),
-                       "reason": f"longest steady segment gives {len(edges)} usable minutes, "
-                                 f"fewer than {c['min_minutes']}"}
+                       "reason": (f"longest unbroken steady stretch gives {len(edges)} usable minutes, "
+                                  f"fewer than {c['min_minutes']}"
+                                  f"{' (stops split the run)' if longest.get('stops_inside') else ''}")}
     per_foot = []
     for st in steps.values():
         v = st[st.valid]

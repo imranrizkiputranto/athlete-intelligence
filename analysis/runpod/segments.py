@@ -39,6 +39,27 @@ def _spans(t: np.ndarray, flag: np.ndarray) -> list[tuple[float, float]]:
     return out
 
 
+def _subtract(spans: list[tuple[float, float]], cuts: list[tuple[float, float]]) -> list[list[float]]:
+    """Parts of `spans` not covered by any of `cuts`."""
+    out = [list(x) for x in spans]
+    for c0, c1 in cuts:
+        nxt = []
+        for a, b in out:
+            if c1 <= a or c0 >= b:
+                nxt.append([a, b])
+                continue
+            if c0 > a:
+                nxt.append([a, c0])
+            if c1 < b:
+                nxt.append([c1, b])
+        out = nxt
+    return [[round(a, 1), round(b, 1)] for a, b in out if b - a > 1e-6]
+
+
+def _length(spans) -> float:
+    return float(sum(b - a for a, b in spans))
+
+
 def _kind(label: str) -> str:
     low = (label or "").lower()
     if "warm" in low:
@@ -75,8 +96,19 @@ def segment_run(mask: pd.DataFrame, cad: pd.DataFrame, sync: dict, notes: dict, 
     run = mask.running.to_numpy()
 
     # ---- stops and running extent
+    # Set-up time: only what lies between the start and end jumps is the run (24 Nov: 20 to 30 s of
+    # placing and locking phones before the start jumps and after the end jumps). Without a marker,
+    # the first or last setup_trim_s of the recording is treated as set-up instead.
+    mk = ((sync.get("markers") or {}).get(sync.get("reference_stream") or "") or {})
+    lo = (mk["start"]["jumps_t_run_s"][-1] if mk.get("start") and "jumps_t_run_s" in mk["start"]
+          else float(t[0]) + c.get("setup_trim_s", 0.0))
+    hi = (mk["end"]["jumps_t_run_s"][0] if mk.get("end") and "jumps_t_run_s" in mk["end"]
+          else float(t[-1]) - c.get("setup_trim_s", 0.0))
+    if not (mk.get("start") and mk.get("end")):
+        caveats.append("setup_trimmed_by_time")
     not_run = [(a, b) for a, b in _spans(t, ~run) if b - a >= c["stop_min_s"]]
-    blocks = [(a, b) for a, b in _spans(t, run) if b - a >= c["run_block_min_s"] and b > 0]
+    blocks = [(max(a, lo), min(b, hi)) for a, b in _spans(t, run) if b - a >= c["run_block_min_s"] and b > lo and a < hi]
+    blocks = [(a, b) for a, b in blocks if b - a >= c["run_block_min_s"]]
     if not blocks:
         return {"status": "not_computed", "reason": "no running block found", "segments": [], "windows": {}}
     run_start, run_end = blocks[0][0], blocks[-1][1]
@@ -151,6 +183,21 @@ def segment_run(mask: pd.DataFrame, cad: pd.DataFrame, sync: dict, notes: dict, 
         s["t_start_s"] = round(s["t_start_s"], 1)
         s["t_end_s"] = round(s["t_end_s"], 1)
 
+    # Clean running: each segment minus the stops inside it; for steady segments also minus the
+    # first settle_min and the last edge_trim_s, and minus settle_min after every stop inside it
+    # (HR dips while standing and needs time to come back; 24 Nov: 5 stops to re-strap phones).
+    wcfg = cfg["windows"]
+    settle, trim = wcfg["settle_min"] * 60, wcfg["edge_trim_s"]
+    resettle = wcfg.get("resettle_min", wcfg["settle_min"]) * 60
+    for s in segs:
+        if s["kind"] in ("marker", "stop"):
+            continue
+        inside = [(a, b) for a, b in stops if a >= s["t_start_s"] - 1 and b <= s["t_end_s"] + 1]
+        s["clean"] = _subtract([(s["t_start_s"], s["t_end_s"])], inside)
+        if s["kind"] == "steady":
+            s["clean_settled"] = _subtract([(s["t_start_s"] + settle, s["t_end_s"] - trim)],
+                                           [(a, b + resettle) for a, b in inside])
+            s["stops_inside"] = len(inside)
     windows, wcav = choose_windows(segs, cad, cfg)
     caveats += wcav
     return {"status": "caveat" if caveats else "ok", "caveats": sorted(set(caveats)), "segments": segs,
@@ -184,22 +231,41 @@ def choose_windows(segs: list[dict], cad: pd.DataFrame, cfg: Config) -> tuple[di
         return {}, caveats + ["no_pace_match"]
     first, last = matched[0], matched[-1]
     settle, win = w["settle_min"] * 60, w["window_min"] * 60
-    early = (first["t_start_s"] + settle, first["t_start_s"] + settle + win)
     trim = w["edge_trim_s"]
-    late = (last["t_end_s"] - trim - win, last["t_end_s"] - trim)
-    if early[1] > late[0]:
+
+    def take(spans, need, from_end):
+        """The first (or last) `need` seconds of clean time, possibly in pieces (stops cut out)."""
+        out, left = [], need
+        for a, b in (reversed(spans) if from_end else spans):
+            if left <= 0:
+                break
+            d = min(b - a, left)
+            out.append([b - d, b] if from_end else [a, a + d])
+            left -= d
+        return sorted(out), need - left
+    fspans = first.get("clean_settled") or [[first["t_start_s"] + settle, first["t_end_s"] - trim]]
+    lspans = last.get("clean_settled") or [[last["t_start_s"] + settle, last["t_end_s"] - trim]]
+    e_iv, e_len = take(fspans, win, False)
+    l_iv, l_len = take(lspans, win, True)
+    if e_len < win - 1 or l_len < win - 1 or (first is last and e_iv[-1][1] > l_iv[0][0]):
         caveats.append("short_window")
         return {}, caveats
+    if len(e_iv) > 1 or len(l_iv) > 1:
+        caveats.append("window_split_by_stops")
+    early = (e_iv[0][0], e_iv[-1][1])
+    late = (l_iv[0][0], l_iv[-1][1])
     out = {
         "matched_by": matched_by,
         "matched_value": target,
         "matched_unit": "km/h" if matched_by == "speed" else "steps/min",
         "matched_segments": [s["id"] for s in matched],
         "early": {"label": "early", "segment": first["id"], "segment_label": first["label"],
-                  "t_start_s": round(early[0], 1), "t_end_s": round(early[1], 1),
-                  "description": f"{w['window_min']:g} min starting {w['settle_min']:g} min into {first['label']}"},
+                  "t_start_s": round(early[0], 1), "t_end_s": round(early[1], 1), "intervals": e_iv,
+                  "description": (f"{w['window_min']:g} min starting {w['settle_min']:g} min into {first['label']}"
+                                  f"{' (stops and the minutes after them left out)' if len(e_iv) > 1 else ''}")},
         "late": {"label": "late", "segment": last["id"], "segment_label": last["label"],
-                 "t_start_s": round(late[0], 1), "t_end_s": round(late[1], 1),
-                 "description": f"last {w['window_min']:g} min of {last['label']} (final {trim:g} s left out)"},
+                 "t_start_s": round(late[0], 1), "t_end_s": round(late[1], 1), "intervals": l_iv,
+                 "description": (f"last {w['window_min']:g} min of {last['label']} (final {trim:g} s left out"
+                                 f"{'; stops and the minutes after them left out' if len(l_iv) > 1 else ''})")},
     }
     return out, caveats

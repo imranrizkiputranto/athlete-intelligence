@@ -123,7 +123,7 @@ def read_sensor_logger(folder: str | Path, config: Config, *, position: str = "u
             tol = config["units_check"]["gravity_tolerance_ms2"]
             checks["gravity_median_ms2"] = round(gmed, 3)
             checks["gravity_in_ms2"] = abs(gmed - config["units_check"]["gravity_ms2"]) <= tol
-            df = df.drop(columns=["grx", "gry", "grz"])
+            gnorm = np.sqrt(df.grx**2 + df.gry**2 + df.grz**2).replace(0, np.nan)
             units |= {"ax": "m/s^2", "ay": "m/s^2", "az": "m/s^2"}
             files.append(folder / "Gravity.csv")
             unc = _read_csv(folder / "AccelerometerUncalibrated.csv")
@@ -158,6 +158,13 @@ def read_sensor_logger(folder: str | Path, config: Config, *, position: str = "u
                 if c in df:
                     df[c] = -df[c]
             checks["acceleration_sign"] = "negated: iOS gravity-down convention to pod convention (+g up)"
+            if "grx" in df:
+                # The phone's own fused estimate of which way is up (unit vector, phone axes). The gait
+                # stage uses it to follow a phone that slips on the foot (24 Nov).
+                for k in "xyz":
+                    df[f"up{k}"] = -df[f"gr{k}"] / gnorm
+                units |= {"upx": "1", "upy": "1", "upz": "1"}
+        df = df.drop(columns=[c for c in ("grx", "gry", "grz") if c in df])
         df = df.sort_values("time").reset_index(drop=True)
         df.insert(0, "t_s", (df["time"] - t0_ns) / 1e9)
         df = df.rename(columns={"time": "t_utc_ns"})

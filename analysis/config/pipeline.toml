@@ -92,6 +92,7 @@ running_fraction_min = 0.8
 [segments]
 stop_min_s = 10.0                # not-running spells at least this long are stops
 run_block_min_s = 30.0           # running must last this long to start a block
+setup_trim_s = 60.0              # without a start (end) marker, the first (last) 60 s count as set-up (24 Nov)
 boundary_search_s = 120.0        # refine run-notes boundaries within +- this
 boundary_min_shift_spm = 2.0     # smaller cadence change: keep the notes' time
 cadence_match_pct = 3.0          # fallback matching when no speeds are known
@@ -105,6 +106,9 @@ window_min = 5.0
 # Segment boundaries are uncertain by about half a cadence window (10 s), so the last
 # edge_trim_s of a segment is left out of HR drift and the late window.
 edge_trim_s = 15.0
+# After a stop inside a steady segment (re-strapping a phone, 24 Nov), HR is left out of drift and
+# the windows for this long while it returns to the running level (same assumption as settle_min).
+resettle_min = 2.0
 
 [stats]
 bootstrap_n = 2000
@@ -121,6 +125,10 @@ stride_lag_s = [0.5, 1.5]        # search range for the stride period (our choic
 midswing_cutoff_frac = 0.6       # mid-swing low-pass at 60% of the stride frequency (p.3)
 midstance_frac = [0.30, 0.45]    # mid-stance = min |omega| in this part of the cycle (p.3)
 tc_feature = "t5"                # "t5" (first local max of A_vert after t1) or "t1" (p.4 Table 1)
+frame_update_s = 60.0            # foot phones: refresh the foot frame every ~60 s of running from the phone's
+frame_update_quiet_pct = 5.0     # fused gravity at its quietest 5% of samples (armband slip, 24 Nov); 0 = off
+frame_outlier_deg = 15.0         # a chunk whose up differs this much from both neighbours took a pause: use theirs
+moved_caveat_deg = 10.0          # tilt beyond this vs the start: caveat sensor_moved on contact time
 low_rate_below_hz = 200          # below this sample rate (e.g. 100 Hz foot phones): caveat ct_low_rate,
 tc_feature_low_rate = "t5"       # and this TC feature. t5 is resolved at 100 Hz once the iOS acceleration sign is
                                  # corrected (22 Nov foot runs: t5 - t1 IQR 37 to 41 ms left, 52 to 61 ms right)

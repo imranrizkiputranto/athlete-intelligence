@@ -39,7 +39,9 @@ from .streams import Stream
 
 # ---------------------------------------------------------------- calibration
 def find_static(s: Stream, cfg: Config, t_before: float | None = None) -> tuple[float, float] | None:
-    """First window of static standing (low gyro, |a| close to g), before t_before if given."""
+    """Window of static standing (low gyro, |a| close to g). With t_before (the start jumps): the
+    last such window before it, i.e. the posture just before the run; the first second of a
+    recording can be set-up (phones being placed and locked, 24 Nov). Without: the first one."""
     g = cfg["gait"]
     d = s.data
     t = d["t_s"].to_numpy()
@@ -48,7 +50,8 @@ def find_static(s: Stream, cfg: Config, t_before: float | None = None) -> tuple[
     gyro = np.sqrt(d.gx ** 2 + d.gy ** 2 + d.gz ** 2).to_numpy()
     acc = np.sqrt(d.ax ** 2 + d.ay ** 2 + d.az ** 2).to_numpy()
     limit = len(t) if t_before is None else int(np.searchsorted(t, t_before))
-    for i0 in range(0, max(0, limit - n), max(1, n // 4)):
+    starts = range(0, max(0, limit - n), max(1, n // 4))
+    for i0 in (reversed(starts) if t_before is not None else starts):
         sl = slice(i0, i0 + n)
         if gyro[sl].max() < g["static_gyro_max_rads"] and abs(acc[sl].mean() - 9.80665) < g["static_acc_tol_ms2"]:
             return float(t[i0]), float(t[i0 + n - 1])
@@ -83,6 +86,65 @@ def foot_frame(s: Stream, static: tuple[float, float], running: np.ndarray) -> t
                "mount_forward_axis": s.meta.get("forward_axis", "+x (IMU X to the toe)")}
 
 
+def _frame_from_up(up: np.ndarray, w: np.ndarray, fwd: np.ndarray) -> np.ndarray:
+    """Foot frame from an up vector and angular velocity samples: pitch axis by PCA of the
+    horizontal angular velocity, sign from the device's forward axis (as in foot_frame)."""
+    y = up / np.linalg.norm(up)
+    w_h = w - np.outer(w @ y, y)
+    _, _, vt = np.linalg.svd(w_h - w_h.mean(axis=0), full_matrices=False)
+    z = vt[0] - (vt[0] @ y) * y
+    z /= np.linalg.norm(z)
+    x = np.cross(y, z)
+    if x @ fwd < 0:
+        z, x = -z, -x
+    return np.vstack([x, y, z])
+
+
+def _frame_updates(s: Stream, cfg: Config, spans: list[tuple[float, float]], R0: np.ndarray):
+    """Per-chunk foot frames for a phone that may slip: in each chunk of running (about
+    frame_update_s long), up = the phone's fused gravity direction at the quietest samples
+    (lowest frame_update_quiet_pct of |omega|: the foot flat in stance), pitch axis by PCA in that
+    chunk. Checked on 22 Nov (phones laced in): within 2 to 5 deg of the standing calibration and
+    steady for 30 min. Our method; returns [(mask, R)] and the tilt of each chunk's up vs R0."""
+    g = cfg["gait"]
+    d = s.data
+    t = d["t_run_s"].to_numpy()
+    up_all = d[["upx", "upy", "upz"]].to_numpy()
+    w_all = d[["gx", "gy", "gz"]].to_numpy()
+    wn = np.linalg.norm(w_all, axis=1)
+    fwd = np.array(s.meta.get("forward_axis_vector", [1.0, 0.0, 0.0]), dtype=float)
+    step = g.get("frame_update_s", 60.0)
+    out, tilts = [], []
+    for a, b in spans:
+        n = max(1, int(round((b - a) / step)))
+        cuts = np.linspace(a, b, n + 1)
+        for c0, c1 in zip(cuts[:-1], cuts[1:]):
+            m = (t >= c0) & (t < c1) & np.isfinite(up_all).all(axis=1)
+            if m.sum() < 200:
+                continue
+            q = m & (wn <= np.percentile(wn[m], g.get("frame_update_quiet_pct", 5.0)))
+            up = np.median(up_all[q], axis=0)
+            out.append([m, up / np.linalg.norm(up)])
+    # A chunk whose up differs by more than frame_outlier_deg from both neighbours caught a
+    # non-running moment (a short pause to fix the phone): use the neighbours' mean up instead.
+    lim = np.radians(g.get("frame_outlier_deg", 15.0))
+    ang = lambda u, v: float(np.arccos(np.clip(u @ v, -1, 1)))
+    ups = [u for _, u in out]
+    fixed = 0
+    for i in range(len(ups)):
+        nb = [ups[j] for j in (i - 1, i + 1) if 0 <= j < len(ups)]
+        if nb and all(ang(ups[i], v) > lim for v in nb):
+            mean = np.sum(nb, axis=0)
+            out[i][1] = mean / np.linalg.norm(mean)
+            fixed += 1
+    res = []
+    for m, up in out:
+        R = _frame_from_up(up, w_all[m], fwd)
+        res.append((m, R))
+        tilts.append(float(np.degrees(np.arccos(np.clip(R[1] @ R0[1], -1, 1)))))
+    return res, tilts, fixed
+
+
 # ---------------------------------------------------------------- helpers
 def _lowpass(x: np.ndarray, fc: float, fs: float) -> np.ndarray:
     sos = butter(2, fc / (fs / 2), output="sos")
@@ -98,10 +160,10 @@ def _stride_freq(x: np.ndarray, fs: float, lag_s: tuple[float, float]) -> float 
     # Shortest strong lag, not the global maximum: in a 5 s window the two-stride lag can win,
     # which halved the frequency and dropped strides (22 Nov right foot). Our choice.
     pk, _ = find_peaks(ac[lo:hi])
-    if not len(pk):
+    vals = ac[lo + pk] if len(pk) else np.array([])
+    if not len(pk) or vals.max() <= 0:          # no rhythm in this window (standing, fixing a phone)
         k = lo + int(np.argmax(ac[lo:hi]))
     else:
-        vals = ac[lo + pk]
         k = lo + int(pk[np.flatnonzero(vals >= 0.8 * vals.max())[0]])
     return fs / k if ac[k] > 0.3 * ac[0] else None
 
@@ -124,7 +186,7 @@ def _zero_cross(x: np.ndarray, sign: str) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- foot pitch angle (MSDI)
-def msdi_pitch(t: np.ndarray, pitch_rate: np.ndarray, minrot: list[int]) -> np.ndarray:
+def msdi_pitch(t: np.ndarray, pitch_rate: np.ndarray, minrot: list[int], max_gap_s: float = 1.5) -> np.ndarray:
     """Foot pitch angle (deg) by the modified strap-down integration of Falbriard et al. (2020),
     Front. Bioeng. Biotechnol. 8:65, pp.3 to 4 (Eqs 1 to 5): between consecutive MinRot points
     (minimum angular-velocity norm in stance, where the foot is assumed flat, angle 0), integrate
@@ -134,7 +196,7 @@ def msdi_pitch(t: np.ndarray, pitch_rate: np.ndarray, minrot: list[int]) -> np.n
     NaN outside the first and last MinRot."""
     theta = np.full(len(t), np.nan)
     for a, b in zip(minrot[:-1], minrot[1:]):
-        if b - a < 2:
+        if b - a < 2 or t[b] - t[a] > max_gap_s:      # not across a stop
             continue
         seg_t, w = t[a:b + 1], pitch_rate[a:b + 1]
         dt = np.diff(seg_t)
@@ -167,8 +229,19 @@ def detect_steps(s: Stream, cfg: Config, running_spans: list[tuple[float, float]
     if run_mask.sum() < 10 * fs:
         return pd.DataFrame(), {"status": "not_computed", "reason": "less than 10 s of running"}
     R, calib = foot_frame(s, static, run_mask)
-    acc = _lowpass(d[["ax", "ay", "az"]].to_numpy() @ R.T, g["prefilter_hz"], fs)
-    gyr = _lowpass(d[["gx", "gy", "gz"]].to_numpy() @ R.T, g["prefilter_hz"], fs)
+    acc_raw, gyr_raw = d[["ax", "ay", "az"]].to_numpy(), d[["gx", "gy", "gz"]].to_numpy()
+    acc_f, gyr_f = acc_raw @ R.T, gyr_raw @ R.T
+    if {"upx", "upy", "upz"} <= set(d.columns) and g.get("frame_update_s", 0) > 0:
+        # A phone held by an armband can slip during the run (24 Nov: up to about 25 to 34 deg).
+        updates, tilts, n_fixed = _frame_updates(s, cfg, running_spans, R)
+        for m, Rk in updates:
+            acc_f[m], gyr_f[m] = acc_raw[m] @ Rk.T, gyr_raw[m] @ Rk.T
+        if tilts:
+            calib = dict(calib) | {"frame_updates": len(tilts), "frame_outliers_replaced": n_fixed,
+                                   "tilt_vs_start_deg_median": round(float(np.median(tilts)), 1),
+                                   "tilt_vs_start_deg_max": round(float(np.max(tilts)), 1)}
+    acc = _lowpass(acc_f, g["prefilter_hz"], fs)
+    gyr = _lowpass(gyr_f, g["prefilter_hz"], fs)
     pitch = gyr[:, 2]
     a_vert = acc[:, 1]
     w_norm = np.linalg.norm(gyr, axis=1)
@@ -250,6 +323,7 @@ def detect_steps(s: Stream, cfg: Config, running_spans: list[tuple[float, float]
     st["preact_deg"] = preact
     st = st.drop(columns=["i_ic", "i_tc", "i_t1", "i_mid", "f_ic", "f_tc", "f_t1"])
     st.attrs["sample_hz"] = float(fs)
+    st.attrs["tilt_max_deg"] = float(calib.get("tilt_vs_start_deg_max", 0.0))
     info = {"status": "ok", "calibration": calib, "steps": int(len(st)), "valid_steps": int(st.valid.sum()),
             "tc_feature": tc_feature, "sample_hz": round(float(fs), 2), "sub_sample_timing": True,
             "mid_swings": len(ms_idx)}
