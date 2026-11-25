@@ -8,7 +8,7 @@
 
 - **Owns:** `analysis/` (the `runpod` Python package, its config and tests), the output contract `docs/contracts/analysis-output.md`, the method record `docs/analysis-design.md`, and the two pipeline pages `docs/pipeline-explainer.html` and `docs/pipeline-methods.html`. Firmware owns `analysis/runpod/decode.py` and `docs/contracts/pod-data-file.md`; the App owns storage, the dashboard and the LLM call.
 - **Version (25 Nov):** `runpod` **0.6.1** (`analysis/runpod/__init__.py`): 0.6.0 committed as `33055f0` with both HTML pages; 0.6.1 changes only the re-settle time after a stop (0.5.0 was `f1dec9a`). Not pushed.
-- **Real runs analysed:** 22 Oct and 27 Oct (thigh phone only); 22 Nov Test, Foot and Shin runs (two foot phones); 24 Nov steady run at 10.5 km/h (two foot phones, armbands not laced in, five stops). The 22 Nov saved outputs were written by 0.5.0; 0.6.0 moves them by under 0.5 percentage points (worklog 24 Nov).
+- **Real runs analysed:** 22 Oct and 27 Oct (thigh phone only); 22 Nov Test, Foot and Shin runs (two foot phones); 24 Nov steady run at 10.5 km/h (two foot phones, armbands not laced in, five stops). **Every saved output was re-run with pipeline 0.6.1 at commit `eb4a558` on 25 Nov (config SHA-256 starting `bd022ac5321e`), so all numbers below come from one version.** Against their earlier outputs: October identical; 22 Nov Shin Run identical; 22 Nov Foot and Test runs moved by under 0.5 percentage points (set-up trim of the last minute without end jumps, per-minute frame refresh, marker transfer on the Test Run). The superseded folder `data/processed/runs/2026-10-27_0653_threshold-run-2x15` (13 Nov, early detector) is kept on disk but excluded: do not use it (`compare --exclude`).
 - **Stages built:** 1 readers, 2 quality, 3 sync, 4 running mask, cadence and segments, 5 gait events and foot angles, 6 metrics, 6c contact time vs HR cross-correlation, 7 findings and `llm_input`; plus `python -m runpod compare` (across-run table). Entry point for the App: `runpod.pipeline.analyse_run(pod_files, hr_files, ...)`.
 - **Runs on phone data today (Sensor Logger, phone in a thigh pocket):** stages 1 to 4, 6 (cadence, heart rate, HR drift, session load) and 7, on two real runs (22 Oct easy, 27 Oct threshold).
 - **Runs on foot phones (main design since 23 Nov):** two iPhone 16 Pro in armbands on the feet, read as left and right pods, plus the HR phone in a thigh pocket. All stages run, including gait events, foot angles, asymmetry and the RQ2 cross-correlation (section 4).
@@ -82,7 +82,7 @@ All settings live in `analysis/config/pipeline.toml`; its SHA-256 is written int
 
 ## 4. Numbers
 
-All phone-run values are from the analysis JSONs written by `runpod 0.4.1` (commit `5502469`, config SHA-256 starting `a9dabd0c6220`): `data/processed/runs/2026-10-27_0653_threshold-2x15/2026-10-27_0653_threshold-2x15.analysis.json` (threshold) and `data/processed/runs/2026-10-22_2024_easy-run-22-oct-2026/2026-10-22_2024_easy-run-22-oct-2026.analysis.json` (easy). Phone in a thigh pocket on both; the 22 Oct export has no HR.
+All phone-run values are from the analysis JSONs written by `runpod 0.6.1` (commit `eb4a558`, config SHA-256 starting `bd022ac5321e`; identical metrics to the earlier 0.4.1 outputs): `data/processed/runs/2026-10-27_0653_threshold-2x15/2026-10-27_0653_threshold-2x15.analysis.json` (threshold) and `data/processed/runs/2026-10-22_2024_easy-run-22-oct-2026/2026-10-22_2024_easy-run-22-oct-2026.analysis.json` (easy). Phone in a thigh pocket on both; the 22 Oct export has no HR.
 
 **Quality and sync**
 
@@ -94,7 +94,7 @@ All phone-run values are from the analysis JSONs written by `runpod 0.4.1` (comm
 | End marker landings | 2475.206, 2475.659, 2476.131 s; peaks 79.4, 99.8, 33.8 m/s² | 3356.488, 3356.960, 3357.473 s | `sync.markers.phone_imu.end` |
 | Duration, marker to marker | 41.0 min | 55.6 min | `run.duration_min` |
 | Clock drift | not applicable (phone and HR share one clock; caveat `hr_shared_clock`) | not applicable | `sync.clocks` |
-| Processing time | 3.47 s | 4.54 s | `provenance.processing_s` |
+| Processing time | 3.22 s | 4.01 s | `provenance.processing_s` |
 
 **Segments, cadence and heart rate (threshold run, RPE 6, session load 246 AU)**
 
@@ -151,24 +151,24 @@ Independent check: a script reading the raw phone CSVs without pipeline code rep
 End-to-end through the App (upload and processing times, RQ4 number checks) are the App thread's results: project log Tests rows 14 Nov and the App's report notes.
 
 
-**Foot phones, 22 Nov** (pipeline 0.5.0, commit `f1dec9a`): `data/processed/runs/2026-11-22_2014_foot-run/`, `..._2048_shin-run/`, `..._2008_test-run/` (`*.analysis.json`). Raw exports (read only): `Project/data/raw/22-11-2026/` (Imran). Two iPhone 16 Pro on the feet (left 100.09 Hz, right 99.85 Hz), iPhone 13 in the right thigh pocket with the COROS strap (99.42 Hz; HR 1.00 Hz). All streams: 0 gaps, 0 lost, no clipping caveats.
+**Foot phones, 22 Nov** (pipeline 0.6.1, commit `eb4a558`; armbands laced in to the shoelaces, Imran 24 Nov): `data/processed/runs/2026-11-22_2014_foot-run/`, `..._2048_shin-run/`, `..._2008_test-run/` (`*.analysis.json`). Raw exports (read only): `Project/data/raw/22-11-2026/` (Imran). Two iPhone 16 Pro on the feet (left 100.09 Hz, right 99.85 Hz), iPhone 13 in the right thigh pocket with the COROS strap (99.42 Hz; HR 1.00 Hz). All streams: 0 gaps, 0 lost, no clipping caveats.
 
 | Quantity | Foot Run (8 km/h mostly; 7.3 and briefly 9 km/h early) | Shin Run | Where |
 | :--- | :--- | :--- | :--- |
 | Start marker landings (left, right, HR phone) | 6.440, 6.429, 5.919 s on each phone's clock (right aligned by cross-correlation r = 0.86) | 45.381, 45.424, 44.387 s | `sync.markers`, `sync.clocks` |
-| End marker | none (no end jumps) | found on all three; drift right vs left 3 ppm, HR phone vs left 154 ppm | `sync.clocks` |
-| Running | 29.8 min, cadence 169.5 steps/min | 8.0 min, cadence 169.9 steps/min | `metrics` |
-| Strides (valid), TC feature | left 2,516 (2,516), right 2,518 (2,517), t5 | not computed (shin) | `gait` |
-| Contact time | left 356.8 ms, right 333.9 ms | | `contact_time_ms.whole.*` |
-| Late vs early (matched by cadence) | left +0.9% (CI 0.5 to 2.1), right +1.1% (CI 0.4 to 1.9) | windows too short | `contact_time_ms.late_vs_early.*` |
-| Asymmetry | −6.7% early, −6.5% late (right shorter) | | `contact_time_asymmetry.*` |
-| Foot-strike / pre-activation angle | left 11.9° / 18.7°, right 8.8° / 15.7° | | `foot_strike_angle_deg`, `preactivation_angle_deg` |
-| Heart rate | mean 155 bpm; drift 0.18 bpm/min (CI 0.05 to 0.28); late vs early +5.0 bpm (CI 3.2 to 6.8) | mean 160 bpm; drift 0.08 bpm/min (CI −0.84 to 0.22) | `hr_*` |
-| Contact time vs HR | 27 min, n_eff 28.7, band ±0.37, peak r −0.48 at lag 0 (exploratory) | not computed | `relationships` |
-| Processing time | 13.02 s | 4.57 s | `provenance.processing_s` |
+| End marker | none (no end jumps): drift not corrected; the last 60 s count as set-up | found on all three; drift right vs left 3 ppm, HR phone vs left 154 ppm | `sync.clocks` |
+| Running | 29.2 min, cadence 169.5 steps/min | 8.0 min, cadence 169.9 steps/min | `metrics` |
+| Strides (valid), TC feature | left 2,473 (2,473), right 2,474 (2,474), t5; largest tilt 5.8° left, 3.1° right | not computed (shin) | `gait` |
+| Contact time | left 356.3 ms, right 333.7 ms | | `contact_time_ms.whole.*` |
+| Late vs early (matched by cadence) | left +1.1% (CI 0.7 to 2.2), right +0.8% (CI 0.2 to 1.8) | windows too short | `contact_time_ms.late_vs_early.*` |
+| Asymmetry | −6.6% early, −6.9% late (right shorter) | | `contact_time_asymmetry.*` |
+| Foot-strike / pre-activation angle | left 12.0° / 18.7°, right 8.9° / 15.9° | | `foot_strike_angle_deg`, `preactivation_angle_deg` |
+| Heart rate | mean 155 bpm; drift 0.19 bpm/min (CI 0.05 to 0.29); late vs early +4.9 bpm (CI 3.2 to 6.8) | mean 160 bpm; drift 0.08 bpm/min (CI −0.84 to 0.22) | `hr_*` |
+| Contact time vs HR | 26 min, n_eff 27.6, band ±0.37, peak r −0.51 at lag 0 (exploratory) | not computed | `relationships` |
+| Processing time | 9.01 s | 3.05 s | `provenance.processing_s` |
 
-Test Run (4.2 min): right-foot marker not found, aligned by UTC; left contact 360.0 ms, right 337.5 ms. Diagnostics reported in the worklog (22 Nov), from scripts not kept in the repo: flight time between feet medians 5 and 22 ms (positive); t5 − t1 IQR 37 to 41 ms (left), 52 to 61 ms (right); neither phone moved in its armband (gravity direction within about 3° over the run). `runs_summary.csv` now has these three runs too.
-**Messy run, 24 Nov** (pipeline 0.6.1): `data/processed/runs/2026-11-24_2102_steady-run/`. Raw (read only): `Project/data/raw/24-11-2026/`. 10.5 km/h treadmill; armbands not laced in; five stops to re-strap; 20 to 30 s of set-up at each end. Streams: left 100.09 Hz, right 99.85 Hz, pocket 99.42 Hz, HR 1.00 Hz; 0 gaps, 0 lost.
+Test Run (4.2 min): the right foot's markers were transferred from the left foot (r = 0.80); left contact 359.8 ms, right 337.2 ms. Diagnostics reported in the worklog (22 Nov), from scripts not kept in the repo: flight time between feet medians 5 and 22 ms (positive); t5 − t1 IQR 37 to 41 ms (left), 52 to 61 ms (right); neither phone moved in its armband (gravity direction within about 3° over the run). `runs_summary.csv` now has these three runs too.
+**Messy run, 24 Nov** (pipeline 0.6.1, commit `eb4a558`): `data/processed/runs/2026-11-24_2102_steady-run/`. Raw (read only): `Project/data/raw/24-11-2026/`. 10.5 km/h treadmill; armbands not laced in; five stops to re-strap; 20 to 30 s of set-up at each end. Streams: left 100.09 Hz, right 99.85 Hz, pocket 99.42 Hz, HR 1.00 Hz; 0 gaps, 0 lost.
 
 | Quantity | Value | Where |
 | :--- | :--- | :--- |
@@ -182,7 +182,9 @@ Test Run (4.2 min): right-foot marker not found, aligned by UTC; left contact 36
 | Asymmetry | +0.7% early, −2.8% late | `contact_time_asymmetry.*` |
 | Heart rate | mean 172 bpm; drift +0.06 bpm/min (CI −0.32 to 0.44); late vs early +3.0 bpm (CI −8.0 to 7.0) | `hr_*` |
 | Contact time vs HR | not computed: longest unbroken stretch 6 min | `relationships` |
-| Processing time | 12.62 s | `provenance.processing_s` |
+| Processing time | 9.46 s | `provenance.processing_s` |
+
+**Clock drift across runs (report as a range):** between the two foot phones 3 ppm (22 Nov Shin Run) and 6 ppm (24 Nov); the iPhone 13 against the foot phones 154 ppm (22 Nov Shin Run) and 21 ppm (24 Nov); the Test Run's 67 ppm (HR phone) comes from a 4-minute recording. Over 30 min, 154 ppm is about 0.3 s, negligible for HR at one reading per second.
 
 Effect of the frame refresh on this run (worklog 24 Nov, diagnostic scripts not kept): late vs early contact time with one fixed frame +0.7% left, −1.3% right. The left foot's per-minute contact time still partly tracks its tilt (r = 0.36; right −0.43), so the left +4.1% is not a clean fatigue result; the laced-in 22 Nov run remains the better contact-time evidence.
 
@@ -198,7 +200,7 @@ Effect of the frame refresh on this run (worklog 24 Nov, diagnostic scripts not 
 
 - **Foot phones:** lace the armbands in (24 Nov slipped); a steady laced-in run at 10 km/h or faster, 30 to 40 min with no stops, for the contact time vs HR check; whether the 6.6% left-right contact-time difference is gait or mounting (swap the phones between feet on one run); Foot Run speed-change times unknown (matched by cadence); 8 km/h is below the validated 10 to 20 km/h; no reference for contact time; phone mass may change gait (judgement, not measured).
 - **First real pod run:** calibration on real data, pod jump-landing threshold (`landing_min_ms2_pod` placeholder), whether a foot reads near free fall in a jump, the foot-pod cadence rule, pod-to-phone and left-to-right alignment, gait events and angles on real steps, footer counters on a real run, gyro bias and accelerometer offsets.
-- **RQ2 run:** 30 to 40 min at one treadmill speed, both pods plus HR, jumps at both ends (≥ 15 usable minutes).
+- **RQ2 run:** 30 to 40 min at one treadmill speed, both foot phones laced in plus the HR phone and strap, jumps at both ends, no stops (at least 15 unbroken usable minutes).
 - **No independent reference for contact time:** slow-motion video was dropped (10 Nov decision); RQ1 v0.4 still names 240 fps video. Accuracy rests on Falbriard et al. 2018.
 - **Unconfirmed:** the 27 Oct end-jump marker contradicts Imran's memory of no end jumps (data reading only); HR strap Bluetooth delay unknown; HR settle time of 2 min is background knowledge.
 - **Pending approvals:** pod contract answers to open questions 3 and 5 (Imran).
