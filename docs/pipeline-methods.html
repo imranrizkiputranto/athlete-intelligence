@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pipeline Methods in Depth</title>
 <!--
-  In-depth methods of the Running Pod analysis pipeline (runpod 0.6.0): every stage with its
+  In-depth methods of the Running Pod analysis pipeline (runpod 0.6.1): every stage with its
   equations, settings (analysis/config/pipeline.toml), the papers each rule comes from (page
   numbers as in the claim ledgers of docs/analysis-design.md sections 7 to 9) and the tests that
   check it. Companion to pipeline-explainer.html (the overview). Self-contained, works offline;
   equations are MathML. No personal health data is shown.
-  Written by Claude Code (AI), 2026-11-15; updated for 0.5.0 (foot phones) 2026-11-22 and 0.6.0 (set-up time, stops, slipping phones) 2026-11-25.
+  Written by Claude Code (AI), 2026-11-15; updated for 0.5.0 (foot phones) 2026-11-22 and 0.6.0 (set-up time, stops, slipping phones) 2026-11-25; 0.6.1 (re-settle scaled with stop length) 2026-11-25.
 -->
 <style>
   :root {
@@ -105,7 +105,7 @@
 
 <main>
 <header id="about">
-  <div class="eyebrow">Load-Aware Run Coach · DESE71003 · pipeline 0.6.0 · methods</div>
+  <div class="eyebrow">Load-Aware Run Coach · DESE71003 · pipeline 0.6.1 · methods</div>
   <h1>The pipeline in depth</h1>
   <p class="lede">Every stage of the analysis pipeline, with the equations it computes, the settings it uses, where each rule comes from, and how it was tested. Written so a reader can check or reproduce any number the pipeline produces.</p>
   <a class="back" href="pipeline-explainer.html">← Back to the overview</a>
@@ -239,8 +239,8 @@
 <p class="small">with settle <math><mi>s</mi><mo>=</mo><mn>2</mn></math> min, window <math><mi>w</mi><mo>=</mo><mn>5</mn></math> min and edge trim <math><mi>e</mi><mo>=</mo><mn>15</mn></math> s. The settle time is an assumption from background knowledge <span class="src b">background</span>; FM22 left out the first 7.5 min of each bout as initial HR kinetics (p.8), but for a different purpose (checking their HR target), so it was not adopted. The edge trim reflects boundary uncertainty of about half a cadence window (±10 s) <span class="src o">ours</span>. If the windows would overlap, none are reported (<code>short_window</code>).</p>
 <h4>Stops inside a steady segment (0.6.0)</h4>
 <p>Heart rate dips while standing and needs time to return. Each steady segment <math><mo>[</mo><msub><mi>T</mi><mi>a</mi></msub><mo>,</mo><msub><mi>T</mi><mi>b</mi></msub><mo>]</mo></math> with stops <math><mo>[</mo><msub><mi>p</mi><mi>j</mi></msub><mo>,</mo><msub><mi>q</mi><mi>j</mi></msub><mo>]</mo></math> inside it therefore gets a set of clean intervals <span class="src o">ours</span>:</p>
-<div class="eq"><math display="block"><msub><mi>C</mi><mtext>settled</mtext></msub><mo>=</mo><mo>[</mo><msub><mi>T</mi><mi>a</mi></msub><mo>+</mo><mi>s</mi><mo>,</mo><mspace width="0.3em"/><msub><mi>T</mi><mi>b</mi></msub><mo>&#x2212;</mo><mi>e</mi><mo>]</mo><mspace width="0.3em"/><mo>&#x2216;</mo><mspace width="0.3em"/><munder><mo>&#x22C3;</mo><mi>j</mi></munder><mo>[</mo><msub><mi>p</mi><mi>j</mi></msub><mo>,</mo><mspace width="0.3em"/><msub><mi>q</mi><mi>j</mi></msub><mo>+</mo><mi>r</mi><mo>]</mo></math><span class="tag">(4.5)</span></div>
-<p class="small">with the re-settle time <math><mi>r</mi><mo>=</mo><mn>2</mn></math> min (<code>resettle_min</code>, the same background assumption as <math><mi>s</mi></math>). The early window is the first <math><mi>w</mi></math> of clean time in the first matched segment and the late window the last <math><mi>w</mi></math> of clean time in the last, collected piece by piece around stops when needed (caveat <code>window_split_by_stops</code>; the pieces are in <code>windows.*.intervals</code>). On 24 Nov the late window came from three pieces: 47 s, 1 min 14 s and 2 min 59 s. Heart-rate means leave the stops out; HR drift (6.3) and every early-vs-late comparison use only <math><msub><mi>C</mi><mtext>settled</mtext></msub></math>. Contact time needs no extra rule: strides are only detected while running.</p>
+<div class="eq"><math display="block"><msub><mi>C</mi><mtext>settled</mtext></msub><mo>=</mo><mo>[</mo><msub><mi>T</mi><mi>a</mi></msub><mo>+</mo><mi>s</mi><mo>,</mo><mspace width="0.3em"/><msub><mi>T</mi><mi>b</mi></msub><mo>&#x2212;</mo><mi>e</mi><mo>]</mo><mspace width="0.3em"/><mo>&#x2216;</mo><mspace width="0.3em"/><munder><mo>&#x22C3;</mo><mi>j</mi></munder><mo>[</mo><msub><mi>p</mi><mi>j</mi></msub><mo>,</mo><mspace width="0.3em"/><msub><mi>q</mi><mi>j</mi></msub><mo>+</mo><msub><mi>r</mi><mi>j</mi></msub><mo>]</mo><mo>,</mo><mspace width="1.5em"/><msub><mi>r</mi><mi>j</mi></msub><mo>=</mo><mo>min</mo><mo>(</mo><mn>2</mn><mtext> min</mtext><mo>,</mo><mspace width="0.3em"/><mn>1</mn><mtext> min</mtext><mo>+</mo><mo>(</mo><msub><mi>q</mi><mi>j</mi></msub><mo>&#x2212;</mo><msub><mi>p</mi><mi>j</mi></msub><mo>)</mo><mo>)</mo></math><span class="tag">(4.5)</span></div>
+<p class="small">where the re-settle time <math><msub><mi>r</mi><mi>j</mi></msub></math> is 1 minute plus the stop's own length, at most 2 minutes (<code>resettle_base_min</code>, <code>resettle_max_min</code>), and clean pieces shorter than 30 s are dropped (<code>min_clean_piece_s</code>) <span class="src o">ours</span>. The rule was tuned on the five stops of 24 Nov: heart rate came back within 3 bpm of its pre-stop level after 26 to 35 s for 12 to 23 s stops, 75 s for a 15 s stop and 123 s for an 82 s stop. A flat 2 minutes (0.6.0) wasted clean time after short stops; a flat 1 minute would have counted recovery after the long stop as running and pulled late-vs-early heart rate from +3.0 to +0.2 bpm. The early window is the first <math><mi>w</mi></math> of clean time in the first matched segment and the late window the last <math><mi>w</mi></math> of clean time in the last, collected piece by piece around stops when needed (caveat <code>window_split_by_stops</code>; the pieces are in <code>windows.*.intervals</code>). On 24 Nov the late window came from two pieces, 1 min 59 s and 2 min 59 s (a window may end a few seconds short rather than include a sliver under 30 s). Heart-rate means leave the stops out; HR drift (6.3) and every early-vs-late comparison use only <math><msub><mi>C</mi><mtext>settled</mtext></msub></math>. Contact time needs no extra rule: strides are only detected while running.</p>
 
 <!-- ============================================================ STAGE 5 -->
 <h2 id="s5">Stage 5a · Foot frame (functional calibration)</h2>
@@ -344,7 +344,7 @@
 
 <!-- ============================================================ EVIDENCE -->
 <h2 id="tests">Known-answer tests</h2>
-<p>53 automated tests (<code>uv run --with-requirements requirements.txt python -m pytest</code> in <code>analysis/</code>). The ones that check methods against a planted truth:</p>
+<p>54 automated tests (<code>uv run --with-requirements requirements.txt python -m pytest</code> in <code>analysis/</code>). The ones that check methods against a planted truth:</p>
 <div class="tablewrap"><table>
   <tr><th>Stage</th><th>Planted truth</th><th>Result</th></tr>
   <tr><td>1 Read</td><td>Pod file with a micros() wrap; 1 g on z; 10.01 °/s on x</td><td>Wrap unwrapped; units within 0.01</td></tr>
@@ -360,14 +360,15 @@
   <tr><td>1 Read (0.5.0)</td><td>Sensor Logger export with iOS-style gravity-down data, read as a foot pod; two exports with different device IDs</td><td>Total acceleration reads +g up; pod name, forward axis and one clock per phone correct</td></tr>
   <tr><td>3 Sync (0.5.0)</td><td>Three jumps whose airborne dip lasts 30 ms and only reaches 4.5 m/s²</td><td>Found on a foot sensor, not on a thigh sensor</td></tr>
   <tr><td>5 Gait (0.5.0)</td><td>Pitch rate with a left-right difference (two-stride lag stronger)</td><td>Stride frequency at one stride, within 3%</td></tr>
-  <tr><td>4 Windows (0.6.0)</td><td>Steady segment with a stop near the end</td><td>Late window assembled from pieces, never crossing the stop or the 2 min after it</td></tr>
+  <tr><td>4 Windows (0.6.0)</td><td>Steady segment with a stop near the end</td><td>Late window assembled from pieces, never crossing the stop or the time after it</td></tr>
+  <tr><td>4 Re-settle (0.6.1)</td><td>Stops of 15, 82 and 10 s in a steady segment</td><td>75 s, 120 s (cap) and 70 s left out after them; a 20 s sliver dropped</td></tr>
   <tr><td>3 Sync (0.6.0)</td><td>Second phone whose jumps have no airborne dip; its clock started 1.7 s later</td><td>Marker transferred from the first phone, within 20 ms</td></tr>
   <tr><td>5 Frame (0.6.0)</td><td>Up vector turning 20° over 10 min, with one minute of an 80° pause</td><td>Pause replaced; tilt follows the slow turn (19° ± 2 at the end)</td></tr>
   <tr><td>5 Frame (0.6.0)</td><td>Phone lying flat during set-up, then strapped on and standing</td><td>Calibration uses the standing posture, not the set-up</td></tr>
   <tr><td>5 Gait at 100 Hz (0.5.0)</td><td>Synthetic foot sensor at 100 Hz, contact time rising 214 → 234 ms over 5 min</td><td>No strides dropped; landing-time spread 0.2 ms around a constant +3.1 ms; rise recovered within 3 ms; contact times off the grid</td></tr>
 </table></div>
 <p class="small">Independent check on real data: a separate script reading the raw phone CSVs, without pipeline code, reproduced the pipeline's quality numbers exactly and confirmed the end markers on both phone runs. Stages 5 and 6 for pods are tested on synthetic data only until the first real pod run.</p>
-<p class="small"><strong>A messy run (24 Nov, <code>data/processed/runs/2026-11-24_2102_steady-run/</code>):</strong> 10.5 km/h, phones not laced in, five stops to re-strap, 20 to 30 s of set-up at each end. With 0.6.0: both markers on all three phones (two transferred), the five stops cut out of heart rate and windows, 25 frame refreshes per foot (three replaced on the left), contact 289.5 ms left and 287.6 ms right; late vs early left +4.1% (CI 2.6 to 5.3), right +0.5% (CI −0.8 to 1.5), both flagged <code>sensor_moved</code>. Earlier runs: the October results are unchanged; the 22 Nov Foot Run shifted by less than 0.5 percentage points.</p>
+<p class="small"><strong>A messy run (24 Nov, <code>data/processed/runs/2026-11-24_2102_steady-run/</code>):</strong> 10.5 km/h, phones not laced in, five stops to re-strap, 20 to 30 s of set-up at each end. With 0.6.0: both markers on all three phones (two transferred), the five stops cut out of heart rate and windows, 25 frame refreshes per foot (three replaced on the left), contact 289.5 ms left and 287.6 ms right; late vs early left +4.1% (CI 2.7 to 5.3), right +0.5% (CI −0.8 to 1.5), both flagged <code>sensor_moved</code>. Earlier runs: the October results are unchanged; the 22 Nov Foot Run shifted by less than 0.5 percentage points.</p>
 <p class="small"><strong>Real data from foot phones (22 Nov, <code>data/processed/runs/2026-11-22_*</code>):</strong> on the 31-minute Foot Run both feet gave about 2,517 strides, all valid, with t5 found consistently (t5 − t1 interquartile range 37 to 41 ms left, 52 to 61 ms right). Flight time between the feet, possible because both phones share one clock, was positive (medians 5 and 22 ms), as running requires. Neither phone moved in its armband (gravity direction within about 3° over the run). There is still no independent reference for contact time, and 8 km/h is below the validated range.</p>
 
 <h2 id="settings">All settings</h2>
@@ -380,7 +381,7 @@
   <tr><td><code>sync</code></td><td>search_s 120 · landing spacing 0.30 to 0.80 s · quiet_s 1.5 · quiet_gap_s 0.5 · quiet_ratio 0.5 · flight below 5 m/s² (foot: 6 m/s²) · merge 0.10 s · min 0.04 s (foot: 0.02 s) · landing search 0.25 s · landing ≥ 25 m/s² phone, 40 m/s² pod · xcorr ±1 s, r ≥ 0.5</td></tr>
   <tr><td><code>cadence</code></td><td>window 20 s · hop 5 s · band 2.3 to 4 Hz · power ratio ≥ 8 · σ ≥ 3 m/s² · mask 4 s / 1 s, band 1.5 to 4 Hz, run ≥ 2.3 Hz · running fraction ≥ 0.8</td></tr>
   <tr><td><code>segments</code></td><td>set-up trim 60 s without a marker · stop ≥ 10 s · run block ≥ 30 s · boundary search ±120 s · min shift 2 steps/min · cadence match ±3%</td></tr>
-  <tr><td><code>windows</code></td><td>settle 2 min · re-settle after a stop 2 min · window 5 min · edge trim 15 s</td></tr>
+  <tr><td><code>windows</code></td><td>settle 2 min · re-settle after a stop 1 min plus its length, at most 2 min · clean pieces ≥ 30 s · window 5 min · edge trim 15 s</td></tr>
   <tr><td><code>stats</code></td><td>2,000 resamples · 60 s blocks · seed 20261113 · skew limit 1</td></tr>
   <tr><td><code>gait</code></td><td>prefilter 30 Hz · stride window 5 s · lag 0.5 to 1.5 s · mid-swing cut-off 60% · mid-stance 30 to 45% · TC = t5 (below 200 Hz: <code>tc_feature_low_rate</code> = t5, caveat <code>ct_low_rate</code>) · static 1 s, gyro &lt; 0.15 rad/s, |a| within 0.5 of g · CT 100 to 450 ms · stride 0.5 to 1.5 s · validated 10 to 20 km/h (events), 8 to 16 km/h (angles) · phone frame refresh 60 s, quietest 5%, outlier 15°, moved caveat 10°</td></tr>
   <tr><td><code>relationships</code></td><td>max lag 5 min · at least 15 minutes</td></tr>
@@ -400,8 +401,8 @@
 </ul>
 
 <footer>
-  <p><strong>Background knowledge used, flagged above:</strong> an accelerometer at rest reads +g along the upward axis; free fall gives near-zero acceleration magnitude in flight; parabolic interpolation of a spectral peak and of event times; iOS's fused gravity estimate as the up direction while moving (checked against the standing calibration on 22 Nov); iOS reporting acceleration with gravity pointing down (checked against the 22 Nov phones at rest); the moving-block bootstrap; the effective-sample-size correction and 1.96/√n<sub>eff</sub> band for cross-correlation; the 2-minute HR settle time.</p>
-  <p>Not cited, because not read: Knapik et al. (1991), Wingo (2015), Zifchock et al. (2008), Shimazu et al. (2020), which the papers above cite. No personal health data is shown on this page. Pipeline <code>runpod 0.6.0</code>, 25 November 2026. <a href="pipeline-explainer.html">Back to the overview</a>.</p>
+  <p><strong>Background knowledge used, flagged above:</strong> an accelerometer at rest reads +g along the upward axis; free fall gives near-zero acceleration magnitude in flight; parabolic interpolation of a spectral peak and of event times; iOS's fused gravity estimate as the up direction while moving (checked against the standing calibration on 22 Nov); iOS reporting acceleration with gravity pointing down (checked against the 22 Nov phones at rest); the moving-block bootstrap; the effective-sample-size correction and 1.96/√n<sub>eff</sub> band for cross-correlation; the 2-minute HR settle time at the start of a segment.</p>
+  <p>Not cited, because not read: Knapik et al. (1991), Wingo (2015), Zifchock et al. (2008), Shimazu et al. (2020), which the papers above cite. No personal health data is shown on this page. Pipeline <code>runpod 0.6.1</code>, 25 November 2026. <a href="pipeline-explainer.html">Back to the overview</a>.</p>
 </footer>
 </main>
 </div>

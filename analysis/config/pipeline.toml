@@ -107,8 +107,12 @@ window_min = 5.0
 # edge_trim_s of a segment is left out of HR drift and the late window.
 edge_trim_s = 15.0
 # After a stop inside a steady segment (re-strapping a phone, 24 Nov), HR is left out of drift and
-# the windows for this long while it returns to the running level (same assumption as settle_min).
-resettle_min = 2.0
+# the windows while it returns to the running level: resettle_base_min plus the stop's length, at
+# most resettle_max_min (25 Nov, Imran: 2 min was too long for short stops; tuned on the 5 stops of
+# 24 Nov, which recovered in 26 to 123 s). Clean pieces shorter than min_clean_piece_s are dropped.
+resettle_base_min = 1.0
+resettle_max_min = 2.0
+min_clean_piece_s = 30.0
 
 [stats]
 bootstrap_n = 2000

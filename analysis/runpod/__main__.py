@@ -70,11 +70,12 @@ def main(argv: list[str] | None = None) -> None:
     c = sub.add_parser("compare", help="one row per analysed run (RQ3 summary)")
     c.add_argument("folder", type=Path, nargs="?")
     c.add_argument("--out", type=Path)
+    c.add_argument("--exclude", action="append", default=[], help="run ID to leave out (repeatable)")
     args = ap.parse_args(argv)
     if args.cmd == "compare":
         from .compare import summarise, write
         folder = args.folder or (REPO_ROOT / load_config()["output"]["out_dir"])
-        df = summarise(folder)
+        df = summarise(folder, tuple(args.exclude))
         csv, md = write(df, args.out or (REPO_ROOT / "data" / "processed" / "summary"))
         print(md.read_text())
         print(f"wrote {csv} and {md}")

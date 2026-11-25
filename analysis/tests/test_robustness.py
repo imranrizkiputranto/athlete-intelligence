@@ -23,8 +23,19 @@ def test_subtract_cuts_stops_and_resettle():
     assert _subtract([(0, 100)], [(-5, 10), (90, 120)]) == [[10, 90]]
 
 
+def test_resettle_scales_with_stop_length(cfg):
+    from runpod.segments import clean_settled, resettle_s
+    w = cfg["windows"]
+    assert resettle_s(15, w) == 75 and resettle_s(30, w) == 90 and resettle_s(82, w) == 120
+    # steady 0..1800 s; stops at 600..615 (15 s) and 1000..1082 (82 s); a 20 s sliver is dropped
+    pieces = clean_settled(0.0, 1800.0, [(600.0, 615.0), (1000.0, 1082.0), (1300.0, 1310.0)], w)
+    assert pieces[0] == [120.0, 600.0] and pieces[1] == [690.0, 1000.0]
+    assert [1202.0, 1300.0] in pieces and pieces[-1] == [1380.0, 1785.0]
+    assert all(b - a >= 30 for a, b in pieces)
+
+
 def test_windows_skip_stops_and_the_minutes_after_them(cfg):
-    # one steady segment 0..1800 s with a stop at 900..960 s; settle 2 min, resettle 2 min
+    # one steady segment 0..1800 s with a stop at 900..960 s, cut out with 2 min after it (hand-made)
     seg = {"id": "seg02", "label": "steady", "kind": "steady", "t_start_s": 0.0, "t_end_s": 1800.0,
            "pace_ref": {"type": "speed", "value": 10.5, "unit": "km/h"},
            "clean_settled": _subtract([(120.0, 1785.0)], [(900.0, 960.0 + 120.0)]), "stops_inside": 1}

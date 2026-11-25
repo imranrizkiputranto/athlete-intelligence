@@ -3,7 +3,7 @@
 Reads every <run_id>.analysis.json under a folder and writes one row per run (CSV and a
 Markdown table). Descriptive only: with the expected 3 to 5 runs there is no significance
 testing (project log S2, RQ3). Usage, from analysis/:
-    python3 -m runpod compare [../data/processed/runs] [--out ../data/processed/summary]
+    python3 -m runpod compare [../data/processed/runs] [--out ../data/processed/summary] [--exclude RUN_ID ...]
 
 Written by Claude Code (AI), 2026-11-14.
 """
@@ -29,6 +29,8 @@ COLUMNS = [  # (column, metric id or run field, unit)
     ("cadence_late_vs_early_pct", "cadence_spm.late_vs_early.both", "%"),
     ("matched_by", "segmentation.windows.matched_by", ""),
     ("movement_source", "movement", ""),
+    ("pipeline_version", "provenance.pipeline_version", ""),
+    ("git_commit", "provenance.git_commit", ""),
 ]
 
 
@@ -40,15 +42,21 @@ def _get(d: dict, path: str):
     return d
 
 
-def summarise(folder: Path) -> pd.DataFrame:
+def summarise(folder: Path, exclude: tuple[str, ...] = ()) -> pd.DataFrame:
+    """One row per run; `exclude` lists run IDs to leave out (e.g. a superseded output kept on disk)."""
     rows = []
     for f in sorted(folder.rglob("*.analysis.json")):
         a = json.loads(f.read_text())
+        if a.get("run_id") in exclude:
+            continue
         M = {m["id"]: m for m in a.get("metrics", [])}
         row = {"run_id": a.get("run_id")}
         for col, key, _ in COLUMNS:
             if key == "movement":
-                row[col] = "foot pods" if a.get("stages", {}).get("gait") == "done" else "phone"
+                srcs = {x.get("source") for x in a.get("sources", []) if isinstance(x, dict)}
+                gait = a.get("stages", {}).get("gait") == "done"
+                row[col] = ("foot phones" if gait and "phone_pod" in srcs else "foot pods" if gait
+                            else "phone")
             elif key in M:
                 m = M[key]
                 row[col] = m["value"] if m["status"] in ("ok", "caveat") else None

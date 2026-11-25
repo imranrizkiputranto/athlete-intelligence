@@ -56,6 +56,24 @@ def _subtract(spans: list[tuple[float, float]], cuts: list[tuple[float, float]])
     return [[round(a, 1), round(b, 1)] for a, b in out if b - a > 1e-6]
 
 
+def resettle_s(stop_s: float, wcfg) -> float:
+    """Seconds of heart-rate re-settling left out after a stop: resettle_base_min plus the stop's
+    own length, at most resettle_max_min. Ours, tuned on the five stops of 24 Nov: back within
+    3 bpm of the pre-stop level after 26 to 35 s (12 to 23 s stops), 75 s (15 s stop) and
+    123 s (82 s stop). A flat 1 min would have counted recovery as running after the long stop."""
+    base = wcfg.get("resettle_base_min", 1.0) * 60
+    cap = wcfg.get("resettle_max_min", 2.0) * 60
+    return float(min(cap, base + max(0.0, stop_s)))
+
+
+def clean_settled(t0: float, t1: float, stops: list[tuple[float, float]], wcfg) -> list[list[float]]:
+    """Clean time of a steady segment [t0, t1]: after settle_min, before edge_trim_s, minus each
+    stop and its re-settle time; pieces shorter than min_clean_piece_s are dropped."""
+    out = _subtract([(t0 + wcfg["settle_min"] * 60, t1 - wcfg["edge_trim_s"])],
+                    [(a, b + resettle_s(b - a, wcfg)) for a, b in stops])
+    return [p for p in out if p[1] - p[0] >= wcfg.get("min_clean_piece_s", 0.0)]
+
+
 def _length(spans) -> float:
     return float(sum(b - a for a, b in spans))
 
@@ -184,19 +202,16 @@ def segment_run(mask: pd.DataFrame, cad: pd.DataFrame, sync: dict, notes: dict, 
         s["t_end_s"] = round(s["t_end_s"], 1)
 
     # Clean running: each segment minus the stops inside it; for steady segments also minus the
-    # first settle_min and the last edge_trim_s, and minus settle_min after every stop inside it
-    # (HR dips while standing and needs time to come back; 24 Nov: 5 stops to re-strap phones).
+    # first settle_min and the last edge_trim_s, and minus a re-settle time after every stop inside
+    # it (HR dips while standing and needs time to come back; 24 Nov: 5 stops to re-strap phones).
     wcfg = cfg["windows"]
-    settle, trim = wcfg["settle_min"] * 60, wcfg["edge_trim_s"]
-    resettle = wcfg.get("resettle_min", wcfg["settle_min"]) * 60
     for s in segs:
         if s["kind"] in ("marker", "stop"):
             continue
         inside = [(a, b) for a, b in stops if a >= s["t_start_s"] - 1 and b <= s["t_end_s"] + 1]
         s["clean"] = _subtract([(s["t_start_s"], s["t_end_s"])], inside)
         if s["kind"] == "steady":
-            s["clean_settled"] = _subtract([(s["t_start_s"] + settle, s["t_end_s"] - trim)],
-                                           [(a, b + resettle) for a, b in inside])
+            s["clean_settled"] = clean_settled(s["t_start_s"], s["t_end_s"], inside, wcfg)
             s["stops_inside"] = len(inside)
     windows, wcav = choose_windows(segs, cad, cfg)
     caveats += wcav
@@ -236,10 +251,13 @@ def choose_windows(segs: list[dict], cad: pd.DataFrame, cfg: Config) -> tuple[di
     def take(spans, need, from_end):
         """The first (or last) `need` seconds of clean time, possibly in pieces (stops cut out)."""
         out, left = [], need
+        min_piece = w.get("min_clean_piece_s", 0.0)
         for a, b in (reversed(spans) if from_end else spans):
             if left <= 0:
                 break
             d = min(b - a, left)
+            if d < min_piece and out:        # no slivers: accept a window a few seconds short
+                break
             out.append([b - d, b] if from_end else [a, a + d])
             left -= d
         return sorted(out), need - left
@@ -247,7 +265,8 @@ def choose_windows(segs: list[dict], cad: pd.DataFrame, cfg: Config) -> tuple[di
     lspans = last.get("clean_settled") or [[last["t_start_s"] + settle, last["t_end_s"] - trim]]
     e_iv, e_len = take(fspans, win, False)
     l_iv, l_len = take(lspans, win, True)
-    if e_len < win - 1 or l_len < win - 1 or (first is last and e_iv[-1][1] > l_iv[0][0]):
+    tol = max(1.0, w.get("min_clean_piece_s", 0.0))
+    if e_len < win - tol or l_len < win - tol or (first is last and e_iv[-1][1] > l_iv[0][0]):
         caveats.append("short_window")
         return {}, caveats
     if len(e_iv) > 1 or len(l_iv) > 1:
@@ -262,10 +281,10 @@ def choose_windows(segs: list[dict], cad: pd.DataFrame, cfg: Config) -> tuple[di
         "early": {"label": "early", "segment": first["id"], "segment_label": first["label"],
                   "t_start_s": round(early[0], 1), "t_end_s": round(early[1], 1), "intervals": e_iv,
                   "description": (f"{w['window_min']:g} min starting {w['settle_min']:g} min into {first['label']}"
-                                  f"{' (stops and the minutes after them left out)' if len(e_iv) > 1 else ''}")},
+                                  f"{' (stops and the settling time after them left out)' if len(e_iv) > 1 else ''}")},
         "late": {"label": "late", "segment": last["id"], "segment_label": last["label"],
                  "t_start_s": round(late[0], 1), "t_end_s": round(late[1], 1), "intervals": l_iv,
                  "description": (f"last {w['window_min']:g} min of {last['label']} (final {trim:g} s left out"
-                                 f"{'; stops and the minutes after them left out' if len(l_iv) > 1 else ''})")},
+                                 f"{'; stops and the settling time after them left out' if len(l_iv) > 1 else ''})")},
     }
     return out, caveats

@@ -163,7 +163,7 @@ def compute_metrics(seg: dict, cad: pd.DataFrame, hr: pd.DataFrame | None, *, fo
                                       ci=_ci(bs), caveats=["drift_measure_ours"],
                                       method=(f"least-squares slope of HR vs time after the first "
                                               f"{cfg['windows']['settle_min']:g} min, last {trim:g} s left out"
-                                              f"{'; stops and ' + format(cfg['windows'].get('resettle_min', cfg['windows']['settle_min']), 'g') + ' min after each left out' if s.get('stops_inside') else ''}"
+                                              f"{'; each stop left out, with 1 min plus the stop length after it (at most 2 min)' if s.get('stops_inside') else ''}"
                                               f"; moving-block bootstrap 95% CI ({block_s:g} s blocks)"),
                                       segment=s["id"], hr_start_bpm=_r(yh2[: 60].mean(), "bpm"),
                                       hr_end_bpm=_r(yh2[-60:].mean(), "bpm")))
