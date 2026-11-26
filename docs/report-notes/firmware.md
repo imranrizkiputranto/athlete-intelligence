@@ -1,5 +1,8 @@
 # Report notes: firmware, data file and transfer
 
+> [!important] Pods are future work (23 Nov; updated by the main thread 25 Nov)
+> The project uses three phones (two iPhone 16 Pro on the feet, an iPhone 13 recording the COROS strap); the pods could not be soldered in time. These notes are frozen as design history for the report's future-work section. The Firmware thread is inactive. Changes on 25 Nov: commit status corrected (section 1 and 6) and the 18 to 19 Nov SD results added (section 4.9).
+
 *Written by the Firmware thread (Claude Code, repo `running-pod`), 17 Nov 2026. Read with the full files listed in section 7; this summary is an index, not a substitute. Paths are relative to the `running-pod` repo unless they start with `Cowork OS/`.*
 
 ## 1. Scope and status
@@ -12,8 +15,8 @@
 | `firmware/bench_test` | v0.3 | 8 Nov | Committed (`eebbdaa`); T1 to T4 and T3 10 min passed on pod 1 |
 | `firmware/pod_logger` | v0.1 | 8 Nov | Committed (`5936849`); run on pod 1 15 Nov |
 | `firmware/pod_logger` | v0.1.1 (block USB copy) | 15 Nov | Committed (`9c22c7b`); T7 passed |
-| `firmware/pod_logger` | v0.2, v0.2.1, v0.2.2 | 15 to 16 Nov | **Not committed** (working tree, 17 Nov); v0.2.2 running on pod 1 |
-| `analysis/runpod/decode.py` | v0.2 (format v3) | 15 Nov | Not committed |
+| `firmware/pod_logger` | v0.2 to v0.2.3 (v0.2.3: SD at 4 MHz, `sdtest`) | 15 to 18 Nov | Committed (`1c278f5`, 22 Nov) |
+| `analysis/runpod/decode.py` | v0.2 (format v3) | 15 Nov | Committed (`1c278f5`) |
 | Run-file format | v3 (header, records, footer) | 15 Nov | Contract `pod-data-file.md` DRAFT v0.2 |
 
 - **Done on hardware (pod 1, breadboard, USB power):** bench tests T1 to T4, T3 for 60 s and 600 s, T7 (USB copy, 20 MB, 3 repeats), pod_logger v0.2 controls (start and stop, deep sleep and wake, sleep during a run), format v3 files decoded complete, SD fault diagnosis (section 4.6), full recording chain on the replacement SD board.
@@ -152,6 +155,13 @@ Drops in the v0.1.1 T7 runs: 5 in 7,680 blocks (about 1 per 13 MB), all recovere
 
 pod_logger v0.1: 1,080,002 B without Wi-Fi secrets, 1,222,852 B with (worklog 8 Nov); v0.2: 1,097,134 B and 1,244,104 B; v0.2.2: 1,100,850 B (worklog 15 to 16 Nov). No compiler warnings with `--warnings all`.
 
+### 4.9 SD board tests, 18 to 19 Nov (added 25 Nov from `docs/worklog.md`)
+
+- Pod 2 hardware, new 4 GB SD board on a breadboard, no capacitor, board dropped shortly before: pod_logger v0.2.2 at 10 MHz wrote files that could not be read back (`ERR sd_read`); bench_test T2 at 4 MHz passed (404.6 KB/s).
+- v0.2.3 (SD at 4 MHz, new `sdtest` writing and checking 1 MB in 4 KB blocks): one `sdtest` FAIL, then `sdtest 512 512`, `4096 512`, `512 4096` and `4096 4096` all PASS on the same hardware, so the fault was intermittent (dropped board, breadboard contacts or supply), not a fixed problem with 4 KB transfers.
+- With a capacitor across the SD board's VIN and GND (19 Nov): the 18 Nov RUN0001 copied and decoded complete (so the 18 Nov failures were reads); RUN0002 20.9 s, 10,467 samples, complete, 0 lost; `sdtest 4096 4096` PASS (one run; five planned). Pod 2's IMU reads about 3.6% above 9.81 m/s² when still (pod 1 about 2%).
+- The 2 GB board (pod 1's) then failed to mount on the same wiring; checks never done. Soldering failed 19 Nov and the pods became future work.
+
 ## 5. Figures and tables available or worth making
 
 - `docs/setup-guide.html`: breadboard wiring diagrams drawn to pin pitch (static SVG).
@@ -164,11 +174,11 @@ pod_logger v0.1: 1,080,002 B without Wi-Fi secrets, 1,222,852 B with (worklog 8 
 - Battery-only recording, T6 power draw, 90 min / 3 h run-down, deep-sleep current; T4 multimeter comparison.
 - NeoPixel colour behaviour under Boot presses (shared IO9) not yet reported back.
 - Perfboard build with a 47 to 100 µF capacitor across the SD board's VIN and GND (recommended 17 Nov; not yet in `docs/wiring.md`); battery connected once.
-- Replacement SD board (4 GB) for pod 2: to order (Imran); pod 2 not built.
+- Replacement SD board (4 GB) for pod 2: arrived and tested 18 to 19 Nov (section 4.7); pod 2 not built.
 - D3 (IO7) strapping check against the ESP32-C6 datasheet; D4 (500 Hz from 833 Hz versus native 833 Hz) still open.
 - Unexplained I2C address 0x7E on the first scan after a reset (worklog 7 to 8 Nov).
-- `pod_logger` v0.2 to v0.2.2, `decode.py` v0.2 and the related docs are not committed (17 Nov). `decode.py` still reports `CONTRACT = "pod-data-file v0.1"` (Pipeline nit, 15 Nov).
-- `firmware/bench_test/bench_test.ino` has an uncommitted change setting `SD_SPI_HZ` to 4 MHz (made during the 16 Nov SD tests); pod_logger still uses 10 MHz.
+- `pod_logger` v0.2 to v0.2.3, `decode.py` v0.2 and the related docs were committed as `1c278f5` (22 Nov). `decode.py` still reports `CONTRACT = "pod-data-file v0.1"` (Pipeline nit, 15 Nov).
+- `firmware/bench_test/bench_test.ino` sets `SD_SPI_HZ` to 4 MHz (committed in `1c278f5`); pod_logger v0.2.3 also uses 4 MHz.
 
 ## 7. Source index (read these in full)
 

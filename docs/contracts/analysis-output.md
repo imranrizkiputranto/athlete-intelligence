@@ -2,7 +2,7 @@
 
 | | |
 | :--- | :--- |
-| **Status** | DRAFT v0.1, 13 Nov 2026. Not approved |
+| **Status** | In force as built since 14 Nov 2026 (Imran; decision in the project log); current version per the change log (Pipeline 0.6.1). Drafted as v0.1, 13 Nov. A change for next-session recommendation flags is expected (25 Nov) |
 | **Owner** | Pipeline thread (Claude Code, `analysis/`) |
 | **Reviewer** | App thread (`server/`, `dashboard/`, LLM explanation) |
 | **Approver** | Imran |

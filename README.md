@@ -2,44 +2,46 @@
 
 Code and documentation for a term project in DESE71003 Sensing and Internet of Things (MSc Cleantech Innovation, Imperial College London, 2026-27).
 
-Two foot-mounted IMU pods (left and right) record running gait at 500 Hz. With run heart rate (COROS strap via Sensor Logger) and a post-session effort rating, the system records each run, measures within-run fatigue, and explains the results in plain language with every number checked. Scope v0.4 (13 Nov): record, process, explain. The five research questions:
+Three phones record each run. Two iPhone 16 Pro strapped to the feet in running armbands (laced in under the laces) record foot motion with Sensor Logger at about 100 Hz; an iPhone 13 in the thigh pocket records heart rate from a COROS strap (about 1 Hz). Three jumps at the start and end of each run align the three phones. With a post-session effort rating, the system measures within-run fatigue (contact time, left vs right asymmetry, heart-rate drift), explains the results in plain language with every number checked, and recommends the next session. Scope v0.5 (25 Nov): record, process, explain, recommend.
+
+The ESP32-C6 foot pods this repo started with (firmware in `firmware/`) are **future work**: pod 1 passed bench tests, but the pods could not be soldered in time (19 Nov), so the phones became the sensors on 23 Nov.
 
 | RQ | Question |
 | :--- | :--- |
-| RQ1 | Can a low-cost foot pod measure cadence and ground contact time accurately enough for running analysis? |
+| RQ1 | Can phones strapped to the feet (about 100 Hz) measure cadence and ground contact time well enough for within-run analysis? (No independent contact-time reference; relies on the method's published validation.) |
 | RQ2 | Within a run, do contact time and left vs right asymmetry rise towards the end, and do they move with heart-rate drift? |
 | RQ3 | Do the objective fatigue markers agree with how hard the runner rated the session (RPE × minutes)? |
 | RQ4 | Can an LLM explain the computed metrics accurately and usefully? |
-| RQ5 | Does the system collect, transfer and store the data reliably and automatically? |
+| RQ5 | Does the system collect, transfer and store the data reliably? |
 
-**Status (14 Nov 2026):**
+**Status (25 Nov 2026):**
 
-- **Pods:** pod 1 passes bench tests T1 to T4 and 10 min of 500 Hz logging with no lost samples. Run logger, USB copy and Wi-Fi upload written and tested off-board; not yet run on the pod.
-- **Pipeline** (`analysis/`, version 0.4.1): stages 1 to 7 built. Tested end to end on two phone runs (Sensor Logger, 22 and 27 Oct); gait events and foot angles tested on synthetic pod data only.
-- **Server and dashboard:** local API, storage, the Pipeline call, LLM explanations with a number check, and an evaluation page with CSV exports. Both phone runs imported through it; no real pod upload yet.
+- **Pipeline** (`analysis/`, version 0.6.1, commit `eb4a558`, 54 tests): reads foot-phone exports as pods; gait events, contact time, asymmetry, foot angles, HR drift, contact time vs HR cross-correlation; handles set-up time, stops and slipping phones. All six runs (22 and 27 Oct thigh phone; 22 Nov Test, Foot and Shin; 24 Nov) re-run at that version.
+- **Server and dashboard:** local API, storage, the Pipeline call, LLM explanations with a number check, and an evaluation page with CSV exports. **Not yet updated for foot phones:** every Sensor Logger export is passed to the Pipeline as a heart-rate file, so foot-phone runs get no gait results through the dashboard yet; no November run imported. Next-session recommendation (Pipeline flags plus LLM) not built yet.
+- **Pods and firmware:** future work (`docs/report-notes/firmware.md`).
 
-Day-by-day detail in `docs/worklog.md`, decisions in `docs/decisions.md`.
+Day-by-day detail in `docs/worklog.md`, decisions in `docs/decisions.md`, report notes per part in `docs/report-notes/`.
 
 ## How it fits together
 
 ```
-pods (500 Hz IMU, SD)  --HTTP PUT + CRC-32-->  server (FastAPI, MongoDB, files on disk)
-phone (Sensor Logger: HR strap + phone IMU) --zip upload on the dashboard-->  server
+foot phones x2 + HR phone (Sensor Logger exports) --zip upload on the dashboard-->  server (FastAPI, MongoDB, files on disk)
 server  --analyse_run()-->  Pipeline (analysis/runpod)  -->  one analysis JSON per run
 dashboard (React)  <--/api-->  server  --llm_input only-->  OpenRouter (free model)
+pods (future work: 500 Hz IMU, SD)  --HTTP PUT + CRC-32-->  server
 ```
 
-Each link has a written contract in `docs/contracts/`: `pod-data-file.md` (pod binary format), `upload.md` (pod to server) and `analysis-output.md` (Pipeline to server, dashboard and LLM).
+Each link has a written contract in `docs/contracts/`: `analysis-output.md` (Pipeline to server, dashboard and LLM; in force), `pod-data-file.md` and `upload.md` (pods; future work).
 
 ## Repository layout
 
 | Folder | Contents |
 | :--- | :--- |
-| `firmware/` | Pod firmware (Arduino C++, ESP32-C6). `bench_test/` (tests T1 to T4), `pod_logger/` (run logger with USB copy and Wi-Fi upload) |
+| `firmware/` | Pod firmware, future work (Arduino C++, ESP32-C6). `bench_test/` (tests T1 to T4), `pod_logger/` (run logger with USB copy and Wi-Fi upload) |
 | `analysis/` | The Pipeline (Python): readers, quality checks, sync, segments, gait events, metrics, findings and the LLM input. See `analysis/README.md` |
 | `server/` | FastAPI API and MongoDB (local, Docker): pod uploads, runs, RPE, LLM explanations, evaluation log. See `server/README.md` |
 | `dashboard/` | React + Vite + TypeScript site: overview, training feed, run pages (findings, charts, Ask, effort, data), evaluation (RQ3 to RQ5 with CSV exports), system log |
-| `cloud/` | Online hosting notes (option A or B; not started) |
+| `cloud/` | Online hosting notes (option A or B; not started; only if time allows) |
 | `docs/` | Wiring, test plan, analysis design, decisions, worklog; `contracts/` (pod data file, upload, analysis output) |
 | `data/` | Local data only; git-ignored except its README |
 | `tools/` | `build.sh` (compile/upload), `pod_usb_copy.py` (copy runs by cable), `pod_receiver.py` (receive runs over Wi-Fi) |
@@ -74,7 +76,9 @@ Tested on macOS with Docker (OrbStack), [uv](https://docs.astral.sh/uv/) 0.8, Py
 
 **Adding a run by hand** (phone-only session): Training, then New session; on the run's Effort tab enter the run notes (session type, surface, treadmill speed schedule) and RPE; on the Data tab upload the Sensor Logger export zip (up to 200 MB). The Pipeline runs in the background and the run page fills in when it finishes, usually within about 10 s.
 
-**Pod runs** arrive by themselves: with `RECEIVER_URL` in the pod's `secrets.h` set to `http://<laptop IP>:8080`, holding the pod's Boot button for 3 s uploads its new runs. Files from both pods starting within 10 min of each other are grouped into one run. Details in `server/README.md` and `docs/contracts/upload.md`.
+> Foot-phone exports are not yet passed to the Pipeline as feet by the server (status above); until the App is updated, analyse them with the Pipeline directly.
+
+**Pod runs** (future work) arrive by themselves: with `RECEIVER_URL` in the pod's `secrets.h` set to `http://<laptop IP>:8080`, holding the pod's Boot button for 3 s uploads its new runs. Files from both pods starting within 10 min of each other are grouped into one run. Details in `server/README.md` and `docs/contracts/upload.md`.
 
 ## Reproduce the analysis without the server
 
@@ -102,7 +106,7 @@ Outputs go to `data/processed/` (git-ignored): `runs/<run_id>/<run_id>.analysis.
 
 The server tests use `server/fixtures/example-analysis.json`, an invented example in the contract's shape, so they never need real data.
 
-## Hardware (per pod)
+## Hardware (per pod, future work)
 
 - Adafruit ESP32-C6 Feather (ADA5933), with MAX17048 battery fuel gauge
 - Adafruit LSM6DSOX 6-DoF IMU (ADA4438), ±16 g, ±2000 dps, on STEMMA QT
@@ -135,7 +139,7 @@ tools/build.sh monitor /dev/cu.usbmodemXXXX
 
 For the Arduino Nano Every (wiring checks only) use profile `nano_every`.
 
-## Recording a run (pod_logger)
+## Recording a run with a pod (pod_logger, future work)
 
 1. Optional, for Wi-Fi: copy `firmware/secrets.h.example` to `firmware/pod_logger/secrets.h` and fill it in (one or two networks, upload key, receiver URL). Without it everything except Wi-Fi works.
 2. Upload `firmware/pod_logger/pod_logger.ino` with the same IDE settings as the bench test **plus Tools > Partition Scheme > "Huge APP (3MB No OTA/1MB SPIFFS)"**.
@@ -186,7 +190,7 @@ Prints the header, footer and a summary (samples, duration, rate, gaps, percenta
 Raw sensor files and personal health data are not committed (`.gitignore`). Secrets (Wi-Fi, API keys) go in an untracked `secrets.h` copied from `firmware/secrets.h.example`, and server keys in the untracked `server/.env`.
 
 - **What leaves the laptop:** only the `llm_input` block of an analysis, when someone presses a question on the Ask tab. It holds the Pipeline's findings, the metrics behind them and the caveats: no raw samples, time series, device IDs or times beyond the date. It goes to OpenRouter and the free model's host, which may log it.
-- **Published data:** none so far. Whether a subset of the runs is published with the report is Imran's decision; if so, it will be listed in `docs/worklog.md` and stripped of anything personal the report does not need (`data/README.md`).
+- **Published data:** none yet. Planned (Imran, 25 Nov): the raw run exports are published with the code, with identifiers (device IDs and names) stripped first; how and where (Git LFS or a GitHub Release) will be listed in `docs/worklog.md` and `data/README.md`.
 
 ## AI use
 
