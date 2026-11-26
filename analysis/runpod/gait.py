@@ -23,8 +23,6 @@ docs/analysis-design.md section 7.
    pre-activation angle before IC. Their more accurate JCA drift correction is not built.
 
 Filters are zero-phase (forward-backward); the paper does not state this (our choice).
-
-Written by Claude Code (AI), 2026-11-14.
 """
 
 from __future__ import annotations

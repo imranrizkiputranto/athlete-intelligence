@@ -1,8 +1,6 @@
 """Real-run robustness (24 Nov 2026): set-up time before the start jumps and after the end
 jumps, stops to re-strap a phone in the middle of a run, a marker one phone misses, and a phone
 that slips on the foot.
-
-Written by Claude Code (AI), 2026-11-24.
 """
 
 import numpy as np

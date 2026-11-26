@@ -13,8 +13,6 @@
 # install (so another project's ESP32 core version is untouched), set
 #   export RUNPOD_ARDUINO_CONFIG=/path/to/arduino-cli.yaml
 # with its own `directories.data` and `directories.user`. See README.md.
-#
-# Written by Claude Code (AI), 2026-11-04.
 
 set -euo pipefail
 

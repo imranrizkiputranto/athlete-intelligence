@@ -1,4 +1,4 @@
-"""Stages 3 to 7 against synthetic runs with known answers. Written by Claude Code (AI), 2026-11-13."""
+"""Stages 3 to 7 against synthetic runs with known answers."""
 
 import numpy as np
 import pytest

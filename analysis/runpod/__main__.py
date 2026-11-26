@@ -3,8 +3,6 @@
 <run folder> is a Sensor Logger export (folder with Metadata.csv, or its .zip), or a
 folder holding pod files (*.BIN, or *.parquet/*.csv with .meta.json) and/or Sensor
 Logger exports (subfolders or .zip files). Raw folders are only read, never written.
-
-Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

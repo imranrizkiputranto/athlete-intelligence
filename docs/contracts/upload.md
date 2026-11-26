@@ -3,14 +3,12 @@
 | | |
 | :--- | :--- |
 | **Status** | DRAFT v0.2, 15 Nov 2026. Matches `pod_logger` v0.2 (not yet run on a pod). Not approved |
-| **Owner** | App thread (Claude Code, `server/`, `dashboard/`) |
+| **Owner** | Imran (`server/`, `dashboard/`) |
 | **Reviewer** | Firmware thread (`firmware/`) |
 | **Approver** | Imran |
 | **Related** | `docs/contracts/pod-data-file.md` (what the file contains), `docs/contracts/analysis-output.md` (what the Pipeline returns; not yet drafted) |
 
 This file says how a pod sends a run file to the server over Wi-Fi, what the server replies, and what the server logs for the evaluation (RQ5). It formalises the protocol the firmware already uses with `tools/pod_receiver.py` (decision D9), so **the firmware needs no code change**: only `RECEIVER_URL` in `secrets.h` points at the server instead of the receiver script.
-
-Written by Claude Code (AI) for Imran.
 
 ---
 

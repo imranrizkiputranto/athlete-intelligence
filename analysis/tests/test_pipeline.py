@@ -1,6 +1,4 @@
 """End to end: analyse_run output follows the contract; real runs when available.
-
-Written by Claude Code (AI), 2026-11-13.
 """
 
 import json

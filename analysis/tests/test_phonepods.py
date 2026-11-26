@@ -1,8 +1,6 @@
 """Foot phones as a pod fallback (22 Nov 2026): Sensor Logger exports read as foot pods,
 per-device clocks, foot jump settings, stride frequency, and 100 Hz gait events with
 sub-sample timing, and the iOS acceleration sign.
-
-Written by Claude Code (AI), 2026-11-22.
 """
 
 import numpy as np

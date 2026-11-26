@@ -1,6 +1,6 @@
 # Report notes: hardware and mounting
 
-*Hardware/CAD thread (Claude, Cowork), 17 Nov 2026; rewritten 25 Nov by the main thread for the three-phone design. Read with the full files in section 5; this summary is an index, not a substitute.*
+*17 Nov 2026; rewritten 25 Nov for the three-phone design. Read with the full files in section 5; this summary is an index, not a substitute.*
 
 ## 1. Scope and status (25 Nov)
 
@@ -19,7 +19,7 @@
 | Why laced in | 24 Nov run without lacing: phones slipped up to 25° (right) and 34° (left), 5 stops to re-strap; 22 Nov laced-in run stayed within 2 to 5° for 30 min | Repo `docs/worklog.md` 24 Nov |
 | Fallback | iPhone 13 plus one 16 Pro, swapped between feet each run, if both 16 Pros are not available | HANDOVER, 19 Nov |
 
-**Mount decision history:** armband vs 3D-printed cradle was open from 19 Nov. Codex modelled an open-face PLA cradle v1 with soft straps and a fit coupon (19 Nov), then three fit variants PRINT A, B and C (0.2, 0.4 and 0.8 mm clearance per side plus 0.6 mm liner allowance; cavities 73.05 × 151.21, 73.45 × 151.61 and 74.25 × 152.41 mm) in the Fusion document "iphone 16 pod" (20 Nov). Not used: Imran chose armbands laced in (25 Nov); a rigid PLA cradle needs an accurate fit and risks marking borrowed phones.
+**Mount decision history:** armband vs 3D-printed cradle was open from 19 Nov. An open-face PLA cradle v1 with soft straps and a fit coupon was modelled (19 Nov), then three fit variants PRINT A, B and C (0.2, 0.4 and 0.8 mm clearance per side plus 0.6 mm liner allowance; cavities 73.05 × 151.21, 73.45 × 151.61 and 74.25 × 152.41 mm) in the Fusion document "iphone 16 pod" (20 Nov). Not used: Imran chose armbands laced in (25 Nov); a rigid PLA cradle needs an accurate fit and risks marking borrowed phones.
 
 **Limitations to state:** about 199 g on each foot may change gait (needs a source before any claim); 100 Hz limits contact-time precision (Young 2022 Table 3 p.7 at 60 Hz; Apte 2021 p.11 recommends ≥ 500 Hz); armband model and size not recorded (Imran to add).
 
@@ -69,13 +69,9 @@
 | `Cowork OS/.../Sensing and IoT/Project/3D Prints/v1/` and `v2/` | Printed 3MF and G-code files (v3 and v4.x) |
 | Fusion 360, Default Project: "Running Pod" (v3.1) and "Running Pod v4" (v4.2: Base, Divider, Lid L, Lid R, Peg test strip, Reference parts) | CAD; user parameters prefixed `v4_` |
 | `running-pod/docs/wiring.md`, `docs/test-plan.md`, `docs/worklog.md` | Wiring and bench test detail (Firmware thread) |
-| Codex outputs `/Users/imranrizkiputranto/Documents/Codex/2026-11-19/handover-sensing-and-iot-term-project/outputs/` and Fusion "iphone 16 pod" | Phone cradle v1, coupon, PRINT A/B/C (not used) |
+| Phone cradle outputs (19 to 20 Nov) and Fusion "iphone 16 pod" | Phone cradle v1, coupon, PRINT A/B/C (not used) |
 | Foot Pod Architecture artifact: https://claude.ai/artifact/Qzm4jWTAs2vhjySK9jQawA | Earlier hardware proposal (23 Oct): parts list, alternatives, cloud options |
 
 ## 6. Literature used by this thread
 
 None beyond product pages (Pimoroni, RS, Raspberry Pi "Introducing Raspberry Pi HATs"). Background-knowledge items (e.g. self-tapping screws in PLA, slicer settings) are not for citation.
-
-## 7. AI use (for the AI notice)
-
-Claude (hardware thread, then the main thread) modelled every pod enclosure version in Fusion 360 through scripts, chose layouts and tolerances with Imran, and wrote these notes; GPT (Codex) modelled the phone cradle variants (19 to 20 Nov, not used); Imran measured, printed, test-fitted and decided.

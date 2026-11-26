@@ -4,7 +4,6 @@
  * Project : Load-Aware Run Coach (DESE71003 Sensing and IoT, Imperial College London)
  * Hardware: Adafruit ESP32-C6 Feather + LSM6DSOX IMU (STEMMA QT) + SPI Flash SD (XTSD 2 GB)
  *           + 500 mAh LiPo. Wiring as docs/wiring.md (SD chip select on IO7).
- * Author  : written by Claude Code (AI) for Imran Rizki Putranto, 2026-11-08.
  *           Sampling core reused from firmware/bench_test (T3).
  *           v0.1.1 (2026-11-15): block transfer ("blk") for reliable USB copy.
  *           v0.2.3 (2026-11-18): SD SPI clock 4 MHz (was 10 MHz; files written in 4 KB

@@ -15,8 +15,6 @@ Method (ours, settings in config [relationships]):
   approximation, not from a source read in this project);
 - reported as exploratory; "not computed" when the segment is too short or no lag clears
   the band.
-
-Written by Claude Code (AI), 2026-11-14.
 """
 
 from __future__ import annotations

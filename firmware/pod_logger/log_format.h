@@ -5,8 +5,6 @@
 // Specification: docs/contracts/pod-data-file.md (section 4). The Python decoder
 // (analysis/runpod/decode.py) mirrors this and also reads v1 and v2 files.
 // Bump `version` if anything here changes.
-//
-// Written by Claude Code (AI), 2026-11-08; v3 2026-11-15.
 
 #pragma once
 #include <stdint.h>

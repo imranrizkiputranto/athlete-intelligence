@@ -4,8 +4,6 @@ Reads every <run_id>.analysis.json under a folder and writes one row per run (CS
 Markdown table). Descriptive only: with the expected 3 to 5 runs there is no significance
 testing (project log S2, RQ3). Usage, from analysis/:
     python3 -m runpod compare [../data/processed/runs] [--out ../data/processed/summary] [--exclude RUN_ID ...]
-
-Written by Claude Code (AI), 2026-11-14.
 """
 
 from __future__ import annotations

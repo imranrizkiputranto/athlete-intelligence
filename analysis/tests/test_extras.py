@@ -1,6 +1,4 @@
 """Foot pitch angle (MSDI), contact time vs HR cross-correlation, across-run summary.
-
-Written by Claude Code (AI), 2026-11-14.
 """
 
 import json

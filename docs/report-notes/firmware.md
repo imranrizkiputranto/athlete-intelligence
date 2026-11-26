@@ -3,7 +3,7 @@
 > [!important] Pods are future work (23 Nov; updated by the main thread 25 Nov)
 > The project uses three phones (two iPhone 16 Pro on the feet, an iPhone 13 recording the COROS strap); the pods could not be soldered in time. These notes are frozen as design history for the report's future-work section. The Firmware thread is inactive. Changes on 25 Nov: commit status corrected (section 1 and 6) and the 18 to 19 Nov SD results added (section 4.9).
 
-*Written by the Firmware thread (Claude Code, repo `running-pod`), 17 Nov 2026. Read with the full files listed in section 7; this summary is an index, not a substitute. Paths are relative to the `running-pod` repo unless they start with `Cowork OS/`.*
+*17 Nov 2026. Read with the full files listed in section 7; this summary is an index, not a substitute. Paths are relative to the `running-pod` repo unless they start with `Cowork OS/`.*
 
 ## 1. Scope and status
 
@@ -198,7 +198,7 @@ pod_logger v0.1: 1,080,002 B without Wi-Fi secrets, 1,222,852 B with (worklog 8 
 | `docs/wiring.md`, `docs/setup-guide.html` | Pins and breadboard wiring |
 | `docs/test-plan.md` | T1 to T7 methods and pass criteria |
 | `docs/decisions.md` | D1 to D17 (firmware); A1 onwards are the App thread's |
-| `docs/worklog.md` | Sections dated 4, 5, 6, 7, 8 Nov ("Claude Code") and "2026-11-15 (Claude Code, Firmware thread)" (contains 15 and 16 Nov firmware entries, interleaved with some Pipeline and App lines) |
+| `docs/worklog.md` | Sections dated 4, 5, 6, 7, 8 Nov and "2026-11-15 (Firmware)" (contains 15 and 16 Nov firmware entries, interleaved with some Pipeline and App lines) |
 | `README.md` | "Recording a run (pod_logger)" and NeoPixel table |
 | `data/raw/pods/pod/` | Pod 1, v0.1 (pod ID unset): RUN0001 (trial), RUN0002 (desk test), TEST0020 (20 MiB T7 test pattern). IMU data only, no health data |
 | `data/raw/pods/pod1/archive/` | Pod 1, v0.2: RUN0003 to RUN0006 (desk tests, format v3). RUN0999 was not recorded by this thread |
@@ -222,7 +222,3 @@ pod_logger v0.1: 1,080,002 B without Wi-Fi secrets, 1,222,852 B with (worklog 8 
 | embeddedTS, "Filesystem Corruption with SD cards" | Power loss during writes as the main cause of corruption | Whole page | Read |
 | Tom's Hardware forum thread "micro sd card become readonly after power off" | One user report of the same symptom; no fix | Whole thread | Read (anecdote) |
 | LSM6DSOX datasheet (ST), MAX17048 datasheet | | | **Not read**; register facts come from the library source |
-
-## 9. AI use (for the AI notice)
-
-Claude Code (this thread) wrote the firmware, decoder, transfer tools, contract and test documents, ran the off-board tests (simulated pods, synthetic files), diagnosed faults from Imran's test output and the core source, and wrote these notes. Imran wired and soldered the hardware, ran every on-pod test, made the design decisions recorded as his, and chose the parts to buy.

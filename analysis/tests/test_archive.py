@@ -1,6 +1,4 @@
 """Zipped Sensor Logger exports and lone HR files, as the server stores uploads.
-
-Written by Claude Code (AI), 2026-11-13.
 """
 
 import zipfile

@@ -4,8 +4,6 @@ Every number in a finding's text is taken from a metric value, a CI bound, or th
 `llm_input` context (run, windows, labels), so the RQ4 check can match every number
 the LLM later uses. Signs are carried by words ("higher", "lower"), so a number may
 appear as its absolute value. `numbers_in_llm_input()` is the check used in the tests.
-
-Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

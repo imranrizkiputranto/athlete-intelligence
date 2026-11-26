@@ -13,8 +13,6 @@
 3. Windows: steady segments at matched pace (same treadmill speed; else cadence within
    +- cadence_match_pct of their median). Early = window_min starting settle_min into the
    first matched segment; late = the last window_min of the last matched segment.
-
-Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

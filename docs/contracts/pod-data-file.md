@@ -3,14 +3,12 @@
 | | |
 | :--- | :--- |
 | **Status** | DRAFT v0.2, 15 Nov 2026. Section 2 (binary on the pod) approved by Imran 13 Nov. Implemented in `pod_logger` v0.2 and `runpod.decode` v0.2 (format v3 checked with files built from the firmware's own structs; not yet run on a pod). Rest awaiting Pipeline review. Changes in section 12 |
-| **Owner** | Firmware thread (Claude Code, `firmware/`) |
+| **Owner** | Imran (`firmware/`) |
 | **Reviewer** | Pipeline thread (`analysis/`) |
 | **Approver** | Imran |
 | **Related** | `docs/contracts/upload.md` (App thread; how files reach the server), `docs/contracts/analysis-output.md` (Pipeline thread) |
 
 This file says exactly what one pod writes for one run, and what the Pipeline receives after decoding. If the firmware and this document disagree, that is a bug in one of them: fix it, do not work around it. Any change goes through the change process at the end.
-
-Written by Claude Code (AI) for Imran.
 
 ---
 

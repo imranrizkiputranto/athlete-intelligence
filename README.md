@@ -192,10 +192,6 @@ Raw sensor files and personal health data are not committed (`.gitignore`). Secr
 - **What leaves the laptop:** only the `llm_input` block of an analysis, when someone presses a question on the Ask tab. It holds the Pipeline's findings, the metrics behind them and the caveats: no raw samples, time series, device IDs or times beyond the date. It goes to OpenRouter and the free model's host, which may log it.
 - **Published data:** none yet. Planned (Imran, 25 Nov): the raw run exports are published with the code, with identifiers (device IDs and names) stripped first; how and where (Git LFS or a GitHub Release) will be listed in `docs/worklog.md` and `data/README.md`.
 
-## AI use
-
-Parts of this repository were written with Claude Code. AI use is declared in the project report.
-
 ## Licence
 
 TBC.

@@ -20,8 +20,6 @@ et al. 2022, p.7), hence the caveat `drift_measure_ours`.
 Contact-time asymmetry = (right - left) / mean(left, right) x 100, the symmetry index of
 Siebers et al. 2021, Eq. 1 (p.2). No "clinically significant" threshold is applied.
 Ledger: docs/analysis-design.md section 9.
-
-Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

@@ -3,14 +3,12 @@
 | | |
 | :--- | :--- |
 | **Status** | In force as built since 14 Nov 2026 (Imran; decision in the project log); current version per the change log (Pipeline 0.6.1). Drafted as v0.1, 13 Nov. A change for next-session recommendation flags is expected (25 Nov) |
-| **Owner** | Pipeline thread (Claude Code, `analysis/`) |
+| **Owner** | Imran (`analysis/`) |
 | **Reviewer** | App thread (`server/`, `dashboard/`, LLM explanation) |
 | **Approver** | Imran |
 | **Related** | `docs/contracts/pod-data-file.md` (pipeline input), `docs/contracts/upload.md` (how runs and HR files arrive), `docs/analysis-design.md` (methods) |
 
 This file defines exactly what the Pipeline writes for one run. The dashboard reads it, and the LLM narrates part of it. **The LLM may only state numbers that appear in the `llm_input` block (section 5).** If the Pipeline and this document disagree, that is a bug in one of them: fix it, don't work around it.
-
-Written by Claude Code (AI) for Imran.
 
 ---
 

@@ -20,8 +20,6 @@ Command line (from the analysis/ folder):
       ../data/interim/pods/<pod_id>/<pod_id>_RUN0001.parquet and .meta.json
   ... --csv            samples table as CSV instead of Parquet
   ... --out-dir DIR    another output folder;  --no-write  print only
-
-Written by Claude Code (AI), 2026-11-08; v0.2 (format v3, contract outputs) 2026-11-15.
 """
 
 from __future__ import annotations

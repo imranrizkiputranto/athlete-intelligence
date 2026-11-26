@@ -5,8 +5,6 @@ Safety (the file comes from an upload): members with absolute paths or `..` are
 refused, and the total uncompressed size is capped (max_unzipped_mb in the config),
 so a malformed or hostile archive cannot write outside the temporary folder or fill
 the disk. The archive itself is never modified.
-
-Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

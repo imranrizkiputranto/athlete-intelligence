@@ -1,4 +1,4 @@
-"""Quality checks against planted faults with known answers. Written by Claude Code (AI), 2026-11-13."""
+"""Quality checks against planted faults with known answers."""
 
 import numpy as np
 import pandas as pd

@@ -1,4 +1,4 @@
-"""Readers: units, time base, empty files, roles. Written by Claude Code (AI), 2026-11-13."""
+"""Readers: units, time base, empty files, roles."""
 
 import numpy as np
 import pytest

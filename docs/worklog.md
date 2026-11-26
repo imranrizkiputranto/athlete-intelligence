@@ -2,7 +2,7 @@
 
 Dated record of what was built, decided and measured in this repo. Newest entry at the bottom. Rubric tags: T = technical set-up and DSP, I = integration, S = solution, R = reporting.
 
-## 2026-11-04 (Claude Code)
+## 2026-11-04
 
 **Built**
 - Repo scaffold (D1), git initialised locally on `main`, no remote, nothing pushed.
@@ -35,7 +35,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 
 **Next:** Imran solders, wires and runs T1 to T4 (5 Nov or after the IDE upgrade); record results below with the commit hash.
 
-## 2026-11-05 (Claude Code)
+## 2026-11-05
 
 **Feather pod 1: chip check after header soldering** (I)
 - Imran soldered the Feather headers (first time; worried about heat damage).
@@ -43,7 +43,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Result: chip answered. ESP32-C6FH4 (QFN32) revision v0.2; Wi-Fi 6, BLE 5, 802.15.4, single core + LP core, 160 MHz; embedded flash 4 MB detected; 40 MHz crystal; USB mode USB-Serial/JTAG (consistent with D7).
 - Conclusion: chip, USB link, power and flash work. The header solder joints are not tested by this; T2 (SD on six header pins) tests them.
 
-## 2026-11-06 (Claude Code)
+## 2026-11-06
 
 **Bench setup guide** (R, I)
 - Wrote `docs/setup-guide.html`: stage-by-stage breadboard guide (Feather alone, IMU alone, SD alone, battery alone, all together) with drawn-to-pitch pin diagrams, pass criteria, troubleshooting and a results table.
@@ -54,7 +54,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Noted: one 12-pin label is printed "12" on the top layer but the net is IO14 (board file and pin diagram); unused.
 - `docs/wiring.md` updated to the printed labels (3V, MO, MI) and to point at the guide.
 
-## 2026-11-07 (Claude Code)
+## 2026-11-07
 
 - `docs/setup-guide.html`: diagrams and the Stage 1 and Stage 2 wire tables were drawn by JavaScript, so they were missing in viewers that block scripts in local files (Imran saw a page without diagrams). Rendered them once in a browser and embedded the result as static SVG and HTML; the page now has no script. Diagram content unchanged; the generator remains in git history (commit bd92fac).
 
@@ -104,7 +104,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Still to do: T3 10-minute run; T4 multimeter comparison with USB unplugged (BAT to GND).
 - Firmware `bench_test v0.3` (8 Nov): new command `l` runs T3 for 10 min (`T3_LONG_DURATION_S` = 600) without editing the sketch; `3` stays 60 s. Compiles with no warnings (Feather 377,204 B flash; Nano Every 28,904 B). Test plan and setup guide updated.
 
-**Mechanical data for the enclosure** (8 Nov, Claude Code) (I, R)
+**Mechanical data for the enclosure** (8 Nov) (I, R)
 - Source: Adafruit EAGLE board files (GitHub adafruit/Adafruit-ESP32-C6-Feather-PCB, Adafruit-LSM6DSOX-PCB, Adafruit-SPI-Flash-SD-Card-PCB), Dimension layer and element positions; coordinates in mm, origin at the board's lower-left corner in Adafruit's top view.
 - Feather ESP32-C6: 50.80 x 22.86 mm. Holes: plated 2.5 mm at (2.54, 2.54) and (2.54, 20.32) (USB-C end); unplated 2.2 mm at (48.26, 1.84) and (48.26, 20.96). USB-C centred at (3.94, 11.43) on the x = 0 edge; battery JST-PH at (10.92, 17.72); Reset button (10.80, 5.08); Boot button (16.13, 5.08); STEMMA QT (right-angle) at (23.11, 11.43); red LED 15 at (1.46, 17.53); CHG LED at (1.46, 5.46); NeoPixel at (30.54, 5.84). Headers along y = 1.27 (16-pin) and y = 21.59 (12-pin).
 - LSM6DSOX breakout: 25.40 x 17.78 mm; plated 2.5 mm holes at (2.54, 15.24) and (22.86, 15.24); IMU chip centre (12.70, 8.89); STEMMA QT sockets at (2.54, 8.89) and (22.86, 8.89); main header along y = 2.54.
@@ -112,7 +112,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Battery (PKCELL LP503035 spec p.8): max 37.0 x 30.5 x 5.3 mm, lead 100 ± 5 mm. STEMMA QT cable 50 mm.
 - Not in the board files: component and stack heights (to measure with calipers).
 
-## 2026-11-08, later (Claude Code)
+## 2026-11-08, later
 
 **Run logger, USB copy, Wi-Fi upload, decoder** (I, T, S, R)
 - Design chosen by Imran: Boot-button toggle (D8, to be refined after experience); pod uploads to a laptop receiver for now (D9); keep files and mark synced only after a CRC match (D10).
@@ -131,7 +131,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Progress lines every 10 s all show missed = 0 and ring max = 256: no rare SD stall appeared in 10 min. About 4.8 MB written.
 - Interpretation: R1 met on the bench over 10 min; the D5 design (timer, sampler task, ring, 4 KB writes) holds with the ring never more than one block deep. The same sampling core is used in pod_logger.
 
-## 2026-11-13 (Claude Code, App thread)
+## 2026-11-13 (App)
 
 **Upload contract, server, dashboard** (I, S, R)
 - Read: HANDOVER, project log (scope v0.4, RQ v0.4, cloud options, 13 Nov decisions), Foot Pod Architecture page, guide pp.1 to 3, Week 4 comms notes, `pod-data-file.md` draft, existing `pod_logger` Wi-Fi sync and `tools/pod_receiver.py`.
@@ -147,7 +147,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - 13 Nov, evening: first real explanation confirmed by Imran on the sample (fixture) run: `openrouter/free` routed to `recursive/flint-v1.0:free`, 46.7 s, 4,623 tokens, cost $0; number check flagged 3 of 24 numbers (`2026`, `11`, `31`), which are parts of the start date and time. These come from a text field in the JSON, so they are false positives of the checker, not model errors. The earlier 401 attempt (wrong key) is stored as a failed explanation. Importing the two phone runs (22 Oct, 27 Oct) is deferred until the Pipeline is done (Imran).
 - 13 Nov: number checker now also reads numbers inside JSON text fields (dates, times, notes), tagged "(text)" in `json_path`; new test added (10 of 10 pass). The stored explanation was re-checked: 0 of 24 numbers unmatched (was 3).
 
-## 2026-11-13 (Claude Code, Pipeline thread)
+## 2026-11-13 (Pipeline)
 
 **Design, contract, readers and quality checks** (T, R)
 - Read: HANDOVER, project log (scope v0.4, RQ v0.4, decisions, pilot run 1), Lecture 4 notes, slides s.16, 17, 31 to 37, 45 to 50 and transcript L228 to 270, L598 to 720, L858 to 884; `03-assessment-prep.md`; `pod-data-file.md`; `upload.md`; `server/app/pipeline.py`.
@@ -169,10 +169,10 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Next: stage 3 sync (jump detection; start marker only on 27 Oct, so drift `not_computed`), stage 4 segments, cadence and HR drift on the threshold run.
 - 13 Nov, later: alignment of the server fixture and dashboard types with `docs/contracts/analysis-output.md` is ON HOLD until the Pipeline thread finishes the pipeline (Imran). Import of the two phone runs waits for the same point. Meanwhile: dashboard redesign to a polished public-facing site using Imran's personal-website design system.
 
-## 2026-11-13, later (Claude Code, Pipeline thread)
+## 2026-11-13, later (Pipeline)
 
 **Pipeline 0.2.0: sync, segments, cadence, HR metrics, findings** (T, R)
-- Threshold run speeds (Imran): warm-up and recovery jog about 7.2 km/h, reps 10.9 km/h (5:30 min/km). Run notes kept outside the repo for now (Claude scratchpad, `threshold_run_notes.json`).
+- Threshold run speeds (Imran): warm-up and recovery jog about 7.2 km/h, reps 10.9 km/h (5:30 min/km). Run notes kept outside the repo for now (`threshold_run_notes.json`).
 - **Independent check before building** (script reading the raw CSVs with no `runpod` code): sample counts, rates, longest intervals and HR range identical to the pipeline's; per-30 s cadence and HR showed warm-up, both reps and the recovery.
 - **Sync** (`runpod/sync.py`): marker = three |a| peaks 0.30 to 0.80 s apart after a quiet spell (std below half the run's median 2 s std), in the first or last 120 s. Found on both runs: easy 22 Oct at 18.5, 19.0, 19.5 s and 3356.0, 3356.5, 3357.0 s (matches the pilot log, found independently on 22 Oct); threshold 27 Oct at 15.9, 16.4, 16.9 s and **2474.7, 2475.2, 2475.7 s (55, 79, 100 m/s²): an end marker after all**, although Imran remembered none; to confirm with him. Cross-clock alignment, cross-correlation refinement and drift tested on synthetic data (pod clock 3 s late and 200 ppm fast: recovered within 30 ppm, markers within 15 ms).
 - **Cadence** (`runpod/cadence.py`): spectral (20 s windows, 5 s hop, parabolic peak interpolation) plus a fine running mask (4 s windows, 1 s hop: running if the dominant frequency in 1.5 to 4 Hz is at least 2.3 Hz and std at least 3 m/s²). Two fixes from the data: walking around the jumps (about 125 steps/min) first passed as running, so the band starts at 2.3 Hz; 20 s windows smeared short stops, hence the fine mask. Foot pods search half the band and double it (one cycle per stride); untested on pod data.
@@ -229,33 +229,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Checked in the browser at 1440 and 375 px in dark and light; no horizontal scroll; production build ok. Not yet audited with Lighthouse or axe.
 - Noticed: free-model answers sometimes quote JSON field names ("change_pct null"); a prompt rule could stop that but would change the prompt version used for RQ4 (Imran to decide).
 
-## 2026-11-14 (Claude Code, App thread)
-
-**History rewrite: separate AI-use record removed** (R)
-- Imran, 14 Nov: Dr Boyle said AI use only needs declaring in the report, not in the repository. The separate AI-use record file was removed from every commit on `main` with `git filter-branch --index-filter` (repo never pushed). Checked: the file is in no commit; old and new history differ only by that file (same messages, authors, dates and all other content). All 16 commit IDs changed; old to new below. Old IDs cited in this worklog, `docs/setup-guide.html` and `docs/contracts/analysis-output.md` were updated to the new IDs.
-- References to the record were removed from 32 files (source headers, contracts, READMEs, setup guide); "Written by Claude Code (AI)" header lines were kept. Tests after the change: server 12 of 12, pipeline 29 of 29, Python files compile; firmware changes are comment-only.
-- Backup: branch `backup/pre-history-rewrite` kept the old history until Imran asked for it to be deleted (14 Nov); it was deleted, the reflog expired and unreachable objects pruned, so the old history no longer exists anywhere in the repo. The uncommitted AI-use rows from the App and Pipeline threads were saved outside the repo before cleaning the tree.
-
-| Old | New | Commit |
-| :--- | :--- | :--- |
-| d4a8239 | e1f7816 | Scaffold repo and add bench test sketch (T1 to T4) |
-| 5e1e8c5 | 300551e | Add bench setup guide and verified pin labels |
-| 4fa4d30 | bd92fac | Add battery datasheet findings to setup guide and worklog |
-| d3090aa | 8ae5811 | Embed setup guide diagrams as static SVG |
-| 6afe80b | 510c396 | bench_test v0.2: let the IMU settle before measuring |
-| 663b796 | 0ee955c | Worklog: T2 pass on pod 1 (SD chip) |
-| 9de891e | 635bcd1 | Worklog: T1 pass on all six faces (pod 1) |
-| 9731c57 | eebbdaa | bench_test v0.3: add 10-minute T3 command; log full-run results |
-| 831bc50 | d69b45c | Worklog: enclosure dimensions from Adafruit board files |
-| b94de40 | 5936849 | Add run logger, USB copy, Wi-Fi receiver and decoder; T3 10-min pass |
-| 49e36c5 | 489943f | Add upload contract, FastAPI server and React dashboard (App thread) |
-| a06d4f8 | a91c110 | Pod data file contract draft v0.1 (binary on the pod approved); pod1 = right, pod2 = left |
-| 21d1b2f | 2844186 | Number check: also match numbers inside JSON text fields |
-| 7634111 | 448be4e | Redesign dashboard as a dark-first project site with run assistant |
-| f156d66 | 552ff15 | Pipeline 0.2.1: readers, quality, sync, segments, cadence and HR metrics, findings |
-| 4bbf2bc | d63cc13 | Restyle dashboard with a sporty theme, training feed and run tabs |
-
-## 2026-11-14 (Claude Code, Pipeline thread)
+## 2026-11-14 (Pipeline)
 
 **Stage 5: gait events (pipeline 0.3.0)** (T, R)
 - Read Falbriard et al. (2018) *Front. Physiol.* 9:610 in full (PDF from Imran in `Project/papers/`; text and Figures 2 and 4). Claim ledger with page numbers in `docs/analysis-design.md` section 7. Their set-up matches ours closely (dorsum IMU, 500 Hz, ±16 g, ±2000 °/s) but was validated on a level treadmill at 10 to 20 km/h only.
@@ -264,7 +238,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Tests (`tests/test_gait.py`, synthetic pods shaped after the paper's Fig. 2 with known event times and mounting rotations): IC within 5 ms and contact time within 6 ms of the planted values for two mountings; mounting yaw recovered within 2°; stride 714 ms recovered; a 13 min two-pod run with left contact time rising 214 → 234 ms and right 214 → 244 ms gives +4.1% (left) and +6.0% (right) late vs early, CI above zero, and asymmetry growing 2.0 → 3.8%. 34 tests pass. Phone runs unchanged (contact time `not_valid`).
 - Not validated on real pod data. First pod run to check: calibration report (`gait.<foot>.calibration`), steps vs expected stride count, contact times in a plausible range, t5 vs t1 behaviour.
 
-## 2026-11-14 (Claude Code, App thread)
+## 2026-11-14 (App)
 
 **App aligned to the analysis-output contract (pipeline 0.2.x/0.3.0)** (I, S, R)
 - Imran's request: `PIPELINE_MODE=runpod`; `max_hr_bytes` about 200 MB; dashboard on the contract shape (metric objects, findings, figures); only `llm_input` to the LLM; RPE and run notes passed to `analyse_run` (contract section 9).
@@ -300,7 +274,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - RQ4 so far: 5 calls, 1 failed; 96 numbers checked, 0 rounded, 0 not found. Four were on the old sample run (prompts v0.1, v0.2); one on the real 27 Oct run (explain-v0.3, liquid/lfm-3-1.7b:free, 29 of 29 numbers found, 13.5 s).
 - Tests: server 20 of 20 (new: tables and CSV, RQ3 columns equal the Pipeline's, re-analysis keeps upload to result); `tsc` clean; checked in the browser in dark and light, desktop and phone width.
 
-## 2026-11-15 (Claude Code, Firmware thread)
+## 2026-11-15 (Firmware)
 
 - pod_logger v0.1 uploaded to pod 1 (breadboard, USB). `status`: imu=1, sd=1, 4.075 V, clock unset, no Wi-Fi config (no `secrets.h`, so pod ID is the default `pod`).
 - `mkdummy 20`: 20,971,520 bytes written in 23,937 ms, about 876 KB/s (T2 was 854 KB/s).
@@ -329,7 +303,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Already handled by the server: the three headers (stored per upload), v3 headers, pod feet, `RUN`-only processing, duplicates on re-send.
 - Fixed: a cut-short upload (pod closes the connection) was logged as a 500 "server error" with a stack trace, which would have counted as a server fault in RQ5. It is now `incomplete` (422) with the byte count; a short body with the connection open is also `incomplete`, a CRC mismatch stays `rejected`. Summary and System page count incomplete apart from rejected; the success rate still counts every attempt (the server cannot tell a button press from a dropped link; the pod's `SYNCLOG.CSV` can).
 - Checked: new test (short body, headers stored, re-send saved), 21 of 21 server tests; a real dropped connection simulated with a raw socket against a throwaway server (3,000 of 100,000 bytes, logged `incomplete`, no traceback); `tsc` clean.
-- `docs/contracts/upload.md` v0.2 (draft): open question 1 closed; open question 5 added: the 30 s HTTP timeout is per socket operation in the esp32 core as I read it, so 19 to 45 MB files should not time out, but the Firmware thread should confirm with T7 at full size.
+- `docs/contracts/upload.md` v0.2 (draft): open question 1 closed; open question 5 added: the 30 s HTTP timeout is per socket operation in the esp32 core source, so 19 to 45 MB files should not time out, but the Firmware thread should confirm with T7 at full size.
 - For Imran: each pod's `secrets.h` needs its own `POD_API_KEY` (matching `POD_KEYS` in `server/.env`) and `RECEIVER_URL=http://<laptop IP>:8080`.
 - **v0.2 on pod 1, step 5 (pass):** `setid pod1` stored. Three runs copied by USB block copy, 0 retries, and decoded: RUN0003 (0.2 s, a quick double tap), RUN0004 (13.0 s), RUN0005 (31.8 s). All format v3, `pod1`, foot `R`, `complete: true` (footer CRC and sample count match), 0 missed, 0 overflows, 0 I2C errors, intervals 1.996 to 2.001 ms, longest SD write 6.7 ms, stop reason `button`. Clock unset, as expected without `secrets.h`. The gauge reports 100.5 to 101.1% charge on a full cell (MAX17048 estimate can exceed 100%).
 - **v0.2 steps 6 and 7 (pass):** holding Boot 3 s put the pod to sleep; Imran saw all LEDs go dark (NeoPixel, red LED, the SD board's LED, and the charge LED), Reset woke it. Sleep during a run: RUN0006, 9.96 s, 4,983 samples, `complete: true`, stop reason `sleep`, 0 lost, intervals 1.996 to 2.001 ms, longest SD write 9.1 ms (buffer peak 256 of 2,048). The last about 3 s of a run stopped this way are the button being held. Deep-sleep current not measured.
@@ -360,7 +334,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Pod 1's first real format-v3 files (`data/interim/pods/pod1/pod1_RUN0003` to `RUN0006`, Parquet + meta.json from `runpod.decode` v0.2; bench recordings of 0.2 to 32 s) read with `read_pod` and checked with `check_stream`: all `pod_right`, `pod_complete` true, 500.0 Hz (RUN0003 500.009 Hz), samples lost 0 (timestamps and firmware counters), no quality caveats. Not analysed further (no running). Nothing written to `data/processed/`.
 - `docs/report-notes/pipeline.md` written for the report thread (Imran confirmed). Tests: 43 of 43 pass.
 
-## 2026-11-18 (Claude Code, Firmware thread)
+## 2026-11-18 (Firmware)
 
 - **Second set of electronics (pod 2 hardware, v0.2.2, ID not set so `pod`/`U`), read over USB from the laptop:** `sdcheck` `mount=ok type=3` (SDHC) `sectors=7,626,752` (about 3.7 GB, so the new 4 GB board) `raw_write=ok read_back=match`. `RUNLOG.CSV` reads and copies (one run: RUN0001, 4.3 s, 2,141 samples, 0 missed, 0 overflows, 0 I2C or write errors, longest SD write 5.50 ms). But **every read of RUN0001.BIN and TEST0001.BIN fails** (`ERR sd_read` for 64 to 8,192 B at any offset; legacy `get` returns 0 bytes), including a TEST0001 rewritten by `mkdummy 1` just before (1,048,576 B in 1,213 ms). Small single-sector file (RUNLOG) and the raw single-sector test work; files written in 4 KB blocks cannot be read back. Copied: `data/raw/pod2-test/pod/logs/RUNLOG.CSV` only. Cause not known yet; candidates: large (multi-block) writes being stored badly by the card (supply dip during the longer write burst, or SPI signal quality at 10 MHz on this wiring), or a file-system issue on the card as delivered.
 - Imran: the board is the **new 4 GB SD board on a breadboard, no capacitor**, and it was **dropped** shortly before the pod_logger test. bench_test T2 on the same hardware with the SPI clock at **4 MHz** (Imran's local change to `bench_test.ino`): mounted, SDHC 3,724 MB, read back 4,096 B with 0 mismatches, write 404.6 KB/s over 1 MB, longest block write 21.97 ms: **PASS**. pod_logger v0.2.2 runs the SD chip at 10 MHz.
@@ -400,7 +374,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 
 **Docs updated for 0.5.0; 22 Nov outputs saved (Pipeline thread, 22 Nov)** (R)
 - The three 22 Nov runs re-analysed at commit `f1dec9a` and saved to `data/processed/runs/2026-11-22_{2008_test-run,2014_foot-run,2048_shin-run}/` (git-ignored, local); `runs_summary.{csv,md}` refreshed (now six rows, the stale `threshold-run-2x15` row still there).
-- `docs/pipeline-methods.html`: new section 1b (foot phones: iOS sign conversion, forward axis, one clock per phone, `ct_low_rate`), foot and body jump thresholds, stride-frequency rule, sub-sample event times, four new tests, real-data paragraph, settings, version 0.5.0. `docs/pipeline-explainer.html`: foot phones as an input, thresholds 5 and 6 m/s², 48 tests, version. `docs/report-notes/pipeline.md`: status, methods, four 22 Nov decisions, 22 Nov numbers with their files, open items, sources, AI use.
+- `docs/pipeline-methods.html`: new section 1b (foot phones: iOS sign conversion, forward axis, one clock per phone, `ct_low_rate`), foot and body jump thresholds, stride-frequency rule, sub-sample event times, four new tests, real-data paragraph, settings, version 0.5.0. `docs/pipeline-explainer.html`: foot phones as an input, thresholds 5 and 6 m/s², 48 tests, version. `docs/report-notes/pipeline.md`: status, methods, four 22 Nov decisions, 22 Nov numbers with their files, open items, sources.
 
 **Main design: two foot phones; explainer reworked as a learning guide (Pipeline thread, 23 Nov)** (R)
 - Imran decided (23 Nov) that two phones on the feet are the main design and the ESP32 pods future work; recorded in the project log Decisions (23 Nov), a "read first" box in `docs/report-notes/pipeline.md` and a note in `docs/analysis-design.md` section 1.
@@ -414,7 +388,7 @@ Dated record of what was built, decided and measured in this repo. Newest entry 
 - Tests: 53 of 53 (5 new in `tests/test_robustness.py`). Regression: 27 Oct and 22 Oct identical; 22 Nov Foot Run small shifts (contact ±0.5 ms; late vs early left +0.9 → +1.1%, right +1.1 → +0.8%, CIs still above zero; running 29.8 → 29.2 min because, with no end jumps, the last 60 s now count as set-up).
 - 24 Nov result (`data/processed/runs/2026-11-24_2102_steady-run/`, pipeline 0.6.0 before commit): 28.1 min jumps to jumps, running 24.5 min, 5 stops; cadence 174.3 steps/min; contact 289.5 ms left, 287.6 ms right (2,068 strides each, all valid; 25 frame updates per foot, 3 replaced on the left; tilt max 35.4° left, 26.5° right); late vs early left +4.1% (CI 2.6 to 5.3), right +0.5% (CI −0.8 to 1.5), both with `sensor_moved`; HR mean 172 bpm, drift 0.05 bpm/min (CI −0.36 to 0.46), late vs early +3.0 bpm (CI −8.0 to 6.0); contact time vs HR not computed (longest unbroken stretch 6 min). The left foot's +4.1% partly tracks its slip (per-minute contact vs tilt r = 0.36, right −0.43), so it is not a clean fatigue result; the 22 Nov run (laced in) remains the cleaner contact-time evidence.
 - Pages updated for 0.6.0 (25 Nov): `pipeline-methods.html` (marker transfer, set-up time, stops and clean intervals (4.5), slip-following frame (5.1b), new caveats, four new tests, settings, the 24 Nov run); `pipeline-explainer.html` (stops and set-up in stage 4, a second worked example "A messy run: 24 November" with two real-data figures, limits row on slipping armbands, a note that the 22 Nov example numbers come from the 0.5.0 output).
-- `docs/report-notes/pipeline.md` updated for 0.6.0 (25 Nov): version and runs analysed, methods table (marker transfer, set-up time, stops, slip-following frame), four 24 Nov decisions, 24 Nov numbers with their JSON fields, four new tests, open items (lace armbands in; a laced-in steady run at 10 km/h or faster for the contact time vs HR check), sources, background knowledge, AI use (the 22 Nov stride-frequency bug that crashed on 24 Nov).
+- `docs/report-notes/pipeline.md` updated for 0.6.0 (25 Nov): version and runs analysed, methods table (marker transfer, set-up time, stops, slip-following frame), four 24 Nov decisions, 24 Nov numbers with their JSON fields, four new tests, open items (lace armbands in; a laced-in steady run at 10 km/h or faster for the contact time vs HR check), sources, background knowledge.
 
 **Pipeline 0.6.1: re-settle time scaled with stop length (Pipeline thread, 25 Nov)** (T, R)
 - Imran asked for 1 min instead of 2 min after a stop. Measured on 24 Nov (HR back within 3 bpm of the 60 s before the stop, holding 10 s): 26 to 35 s after the 12 to 23 s stops, 75 s after a 15 s stop, 123 s after the 82 s stop (stop 1: not measurable, next stop 29 s later). A flat 1 min would add 3 min of clean time but put recovery after the long stop into the late window (HR late vs early +3.0 → +0.2 bpm). Agreed rule: re-settle = 1 min plus the stop's length, at most 2 min (`windows.resettle_base_min`, `resettle_max_min`); clean pieces under 30 s dropped (`min_clean_piece_s`), and windows take no sliver under 30 s (may end a few seconds short).

@@ -8,7 +8,6 @@
   Bench setup guide for one running pod: ESP32-C6 Feather, LSM6DSOX IMU,
   SPI Flash SD (XTSD 2 GB), 500 mAh LiPo. Self-contained: no network needed.
   Pin orders are taken from Adafruit's own board files (see "Sources").
-  Written by Claude Code (AI), 2026-11-06.
 -->
 <style>
   :root {
@@ -263,7 +262,7 @@
 <ol class="steps">
   <li>Plug in USB, open the monitor, type <kbd>a</kbd>. It runs T1, T2, T4, then T3 (about 75 s in total) and prints a summary.</li>
   <li>The red LED (15) stays on while T3 is logging. Progress prints every 10 s.</li>
-  <li>Copy the whole monitor output into <code>docs/worklog.md</code> (or paste it to Claude).</li>
+  <li>Copy the whole monitor output into <code>docs/worklog.md</code>.</li>
 </ol>
 <div class="ok"><strong>T3 pass:</strong> missed ticks 0, ring overflows 0, I2C errors 0; achieved rate 500 ± 0.5 Hz; file records equal samples captured; gaps over 3 ms 0; ring high-water under 1024 of 2048.</div>
 <p>Once 60 s passes, run the 10-minute version: type <kbd>l</kbd> (firmware v0.3 or later). Same pass criteria, 300,000 samples.</p>
@@ -280,7 +279,7 @@
 <tr><td>T2: Mount FAILED</td><td>A swapped or loose SPI wire; weak solder joint on SCK, MO, MI, IO7, 3V or GND</td><td>Check each wire end against the table; reseat; lower <code>SD_SPI_HZ</code> to 4000000; reflow the joints on those 6 Feather pins; last, try CS on IO0</td></tr>
 <tr><td>T2: mismatches above 0</td><td>Intermittent contact or SPI too fast</td><td>Lower <code>SD_SPI_HZ</code>; shorten the wires</td></tr>
 <tr><td>T4: MAX17048 not found / implausible voltage</td><td>Battery not connected (the gauge runs from the battery)</td><td>Plug the battery in, then rerun</td></tr>
-<tr><td>T3: missed ticks or ring overflows</td><td>SD write stalls longer than the buffer</td><td>Record the numbers; do not change code yet. Paste the output to Claude: decision D4/D5 depends on it</td></tr>
+<tr><td>T3: missed ticks or ring overflows</td><td>SD write stalls longer than the buffer</td><td>Record the numbers; do not change code yet. Decision D4/D5 depends on these numbers</td></tr>
 <tr><td>Feather hot to the touch</td><td>A short, usually 3V to GND</td><td>Unplug at once; recheck wiring and look for solder bridges</td></tr>
 </table></div>
 

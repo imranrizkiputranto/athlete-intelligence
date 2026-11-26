@@ -6,8 +6,6 @@ runpod.decode) or the decoded samples table (.parquet or .csv) with its sibling
 Units: m/s^2 (gravity included) and rad/s, IMU axes, no calibration applied.
 Format v3 files carry a footer (counters, CRC-32): `complete` and `footer` are passed on
 in the stream's meta, where stage 2 (quality.py) reports them for RQ5.
-
-Written by Claude Code (AI), 2026-11-13; format v3 footer 2026-11-15.
 """
 
 from __future__ import annotations

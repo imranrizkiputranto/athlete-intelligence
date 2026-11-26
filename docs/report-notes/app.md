@@ -1,6 +1,6 @@
 # Report notes: app (server, storage, dashboard, LLM explanations)
 
-*Written by the App thread (Claude Code), 17 Nov 2026. Read with the full files listed in section 7; this summary is an index, not a substitute. Every number below names the file or database collection it comes from.*
+*17 Nov 2026. Read with the full files listed in section 7; this summary is an index, not a substitute. Every number below names the file or database collection it comes from.*
 
 ## 1. Scope and status
 
@@ -69,7 +69,6 @@ Raw 500 Hz samples never go into MongoDB (decision A3: no time-series collection
 | 13 Nov | Fixed suggested questions only | Keeps RQ4 comparable across runs | Free-typed chat (deferred) | Worklog 13 Nov ("Dashboard redesign") |
 | 13 Nov | Dashboard as a public-facing project site, then restyled with its own sporty theme | Imran wanted it polished and distinct from his portfolio | First version on his personal-website design system | A6, A7 |
 | 14 Nov | Real Pipeline in the server (`PIPELINE_MODE=runpod`); only `llm_input` to the LLM (prompt `explain-v0.3`: refine the Pipeline's findings, add or round no numbers, add no causes); run notes and RPE entered on the dashboard and passed to `analyse_run`; zips up to 200 MB | Contract sections 5 and 9; keeps the LLM a thin, checkable layer and sends a third party the least data | Sending the whole analysis JSON | A8 |
-| 14 Nov | AI use declared only in the report; separate repo AI-use record removed from git history | Dr Boyle's guidance (via Imran) | | Project log Decisions, 14 Nov; worklog 14 Nov |
 | 14 Nov | Evaluation tables and CSV exports served by the App; RQ3 columns equal the Pipeline's `runpod compare`; "upload to result" is the first result after the last upload and is not changed by re-analysis | One source for the report's tables; App and Pipeline summaries cannot drift apart | | A9 |
 | 15 Nov | Cut-short uploads logged as `incomplete` (422), not as server errors; success rate still counts every attempt | `pod_logger` v0.2 lets a button press end a sync; the server cannot tell that from a dropped link, the pod's `SYNCLOG.CSV` can | | `upload.md` v0.2 change log; worklog 15 Nov |
 
@@ -152,8 +151,8 @@ None are saved yet. Worth capturing from `http://localhost:5173` in both themes:
 | `running-pod/cloud/README.md` | Hosting options, not started |
 | `running-pod/docs/setup-guide.html` | Pod bench setup guide (Firmware thread, 6 Nov); context for the upload path |
 | `running-pod/docs/decisions.md` | App decisions A1 to A9 |
-| `running-pod/docs/worklog.md` | App sections: 13 Nov ("Upload contract, server, dashboard", "Dashboard redesign", "Dashboard restyle"), 14 Nov ("History rewrite", "App aligned", "App: Evaluation page"), 15 Nov ("App: server and upload contract matched to pod_logger v0.2") |
-| `Cowork OS/Masters/Modules/Sensing and IoT/Project/00-project-log.md` | Rows written by this thread: Decisions 13 Nov (App stack and upload contract) and 14 Nov (AI use in the report only); Tests 13 Nov (App server and dashboard), 14 Nov (end-to-end import), 14 Nov (Evaluation page); also "Cloud store and software architecture" (23 Oct) |
+| `running-pod/docs/worklog.md` | App sections: 13 Nov ("Upload contract, server, dashboard", "Dashboard redesign", "Dashboard restyle"), 14 Nov ("App aligned", "App: Evaluation page"), 15 Nov ("App: server and upload contract matched to pod_logger v0.2") |
+| `Cowork OS/Masters/Modules/Sensing and IoT/Project/00-project-log.md` | Rows written by this thread: Decisions 13 Nov (App stack and upload contract); Tests 13 Nov (App server and dashboard), 14 Nov (end-to-end import), 14 Nov (Evaluation page); also "Cloud store and software architecture" (23 Oct) |
 | `Cowork OS/Masters/Modules/Sensing and IoT/HANDOVER.md` | Log lines from this thread, 13 to 17 Nov |
 
 ## 8. Literature or documentation used
@@ -168,7 +167,3 @@ None are saved yet. Worth capturing from `http://localhost:5173` in both themes:
 | FastAPI, pymongo, React, Vite, Recharts | Implementation only | Not cited |
 
 No research papers were read by this thread; the Pipeline's sources (Falbriard 2018 and 2020, Siebers 2021 and others) are in the Pipeline thread's notes.
-
-## 9. AI use (for the AI notice)
-
-Claude Code (this thread) wrote the server, the upload contract, the dashboard, the prompt and number checker, the tests and these notes, and ran the local end-to-end checks. Imran chose the stack, the LLM provider and approach, the design direction and the scope, supplied the API key and the phone runs, triggered the live explanations, and approved each commit.

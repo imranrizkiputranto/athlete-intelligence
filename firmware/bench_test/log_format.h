@@ -3,8 +3,6 @@
 // File = one 64-byte LogHeader, then N 16-byte Records, little-endian.
 // The Python decoder in analysis/ must mirror this exactly; bump `version`
 // if anything here changes.
-//
-// Written by Claude Code (AI), 2026-11-04.
 
 #pragma once
 #include <stdint.h>

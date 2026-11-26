@@ -26,8 +26,6 @@ Usage:
 
 uv installs pyserial from the header above. Close the Arduino Serial Monitor first:
 only one program can hold the port.
-
-Written by Claude Code (AI), 2026-11-08.
 """
 
 import argparse

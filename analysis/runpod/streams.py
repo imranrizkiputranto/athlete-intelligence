@@ -3,8 +3,6 @@
 A Stream is a table with a time column `t_s` (seconds on the stream's own clock)
 plus value columns, and metadata saying what the values are, in which units,
 from which device, worn where, and what the stream is used for.
-
-Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

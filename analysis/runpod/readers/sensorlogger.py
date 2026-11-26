@@ -15,8 +15,6 @@ confirm against Sensor Logger's documentation, and re-checked on every file:
 - bluetooth-data-hrs-<id>.csv: heartRate_bpm, bpm, about 1 Hz
 Time: `time` is UTC nanoseconds; t_s is seconds from the recording start in
 Metadata.csv (equal to Sensor Logger's own `seconds_elapsed`).
-
-Written by Claude Code (AI), 2026-11-13.
 """
 
 from __future__ import annotations

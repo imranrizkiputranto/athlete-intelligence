@@ -2,8 +2,6 @@
 
 Signal shapes follow Falbriard et al. 2018 Fig. 2 (p.4) qualitatively; the tests check the
 detection code against the times planted in that synthetic signal, not real-world accuracy.
-
-Written by Claude Code (AI), 2026-11-14.
 """
 
 import numpy as np

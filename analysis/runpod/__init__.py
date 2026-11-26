@@ -3,8 +3,6 @@
 Usage:  from runpod.decode import decode, read_header, summarise   (Firmware thread)
         from runpod.pipeline import analyse_run                  (Pipeline thread)
         python -m runpod run <run folder>                        (from analysis/)
-
-Written by Claude Code (AI), 2026-11-08 (decode) and 2026-11-13 (pipeline).
 """
 
 __version__ = "0.6.1"
