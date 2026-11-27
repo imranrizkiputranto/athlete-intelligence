@@ -268,10 +268,12 @@ def compute_gait_metrics(out: list[dict], seg: dict, steps: dict[str, pd.DataFra
     low_rate = cfg["gait"].get("low_rate_below_hz", 0)
     any_low = False
     any_moved = False
+    valid_steps: dict[str, pd.DataFrame] = {}
     for side, st in steps.items():
         v = st[st.valid].rename(columns={"t_ic": "t_run_s"})
         if v.empty:
             continue
+        valid_steps[side] = v
         side_low = st.attrs.get("sample_hz", 500.0) < low_rate
         any_low = any_low or side_low
         side_cav = base_cav + (["ct_low_rate"] if side_low else [])
@@ -331,8 +333,35 @@ def compute_gait_metrics(out: list[dict], seg: dict, steps: dict[str, pd.DataFra
         ae = next((m for m in out if m["id"] == "contact_time_asymmetry.early.both"), None)
         al = next((m for m in out if m["id"] == "contact_time_asymmetry.late.both"), None)
         if ae and al:
+            ci = _asymmetry_change_ci(valid_steps, win["early"], win["late"], cfg, block_s, skew_limit)
             out.append(metric("contact_time_asymmetry.late_vs_early.both", "Contact-time asymmetry change, late vs early",
-                              abs(al["value"]) - abs(ae["value"]), "%", None,
+                              abs(al["value"]) - abs(ae["value"]), "%", None, ci=ci,
                               caveats=base_cav + match_cav,
-                              method="|asymmetry late| - |asymmetry early|, percentage points; no CI yet"))
+                              method=("|asymmetry late| - |asymmetry early|, percentage points; moving-block bootstrap "
+                                      f"95% CI ({block_s:g} s blocks), each foot and window resampled separately"
+                                      if ci else "|asymmetry late| - |asymmetry early|, percentage points; no CI "
+                                      "(too few steps)")))
+
+
+def _asymmetry_change_ci(valid: dict[str, pd.DataFrame], e: dict, l: dict, cfg: Config, block_s: float,
+                         skew_limit: float) -> tuple[float, float] | None:
+    """CI of |SI late| - |SI early|: bootstrap the window statistic of each foot in each window
+    (the same mean or median as the window values), form the symmetry index per replicate.
+    Own generator, so adding it leaves every other bootstrap result unchanged (0.7.0)."""
+    if not {"left", "right"} <= set(valid):
+        return None
+    rng = np.random.default_rng(cfg["stats"]["seed"] + 1)
+    reps = {}
+    for side in ("left", "right"):
+        v = valid[side]
+        te, ye = _window(v, e["t_start_s"], e["t_end_s"], "contact_ms", spans=e.get("intervals"))
+        tl, yl = _window(v, l["t_start_s"], l["t_end_s"], "contact_ms", spans=l.get("intervals"))
+        if len(ye) < 10 or len(yl) < 10:
+            return None
+        stat = np.median if max(abs(float(skew(ye))), abs(float(skew(yl)))) > skew_limit else np.mean
+        reps[side] = (boot_stat(ye, _block_len(te, block_s), cfg, stat, rng),
+                      boot_stat(yl, _block_len(tl, block_s), cfg, stat, rng))
+    si = lambda r, lft: (r - lft) / ((r + lft) / 2) * 100  # noqa: E731
+    change = (np.abs(si(reps["right"][1], reps["left"][1])) - np.abs(si(reps["right"][0], reps["left"][0])))
+    return _ci(change)
 

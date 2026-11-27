@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pipeline Methods in Depth</title>
 <!--
-  In-depth methods of the Running Pod analysis pipeline (runpod 0.6.1): every stage with its
+  In-depth methods of the Running Pod analysis pipeline (runpod 0.7.0): every stage with its
   equations, settings (analysis/config/pipeline.toml), the papers each rule comes from (page
   numbers as in the claim ledgers of docs/analysis-design.md sections 7 to 9) and the tests that
   check it. Companion to pipeline-explainer.html (the overview). Self-contained, works offline;
@@ -97,14 +97,14 @@
   <a href="#s4">4a Cadence</a><a href="#s4b">4b Segments and windows</a>
   <a href="#s5">5a Foot frame</a><a href="#s5b">5b Gait events</a><a href="#s5c">5c Foot angle</a>
   <a href="#s6">6a Statistics</a><a href="#s6b">6b Metric definitions</a><a href="#s6c">6c Cross-correlation</a>
-  <a href="#s7">7 Findings and LLM check</a>
+  <a href="#s7">7 Findings and LLM check</a><a href="#flags">7b Recommendation flags</a>
   <div class="grp">Evidence</div>
   <a href="#tests">Known-answer tests</a><a href="#settings">All settings</a><a href="#refs">References</a>
 </aside>
 
 <main>
 <header id="about">
-  <div class="eyebrow">Load-Aware Run Coach · DESE71003 · pipeline 0.6.1 · methods</div>
+  <div class="eyebrow">Load-Aware Run Coach · DESE71003 · pipeline 0.7.0 · methods</div>
   <h1>The pipeline in depth</h1>
   <p class="lede">Every stage of the analysis pipeline, with the equations it computes, the settings it uses, where each rule comes from, and how it was tested. Written so a reader can check or reproduce any number the pipeline produces.</p>
   <a class="back" href="pipeline-explainer.html">← Back to the overview</a>
@@ -341,9 +341,26 @@
 <div class="eq"><math display="block"><mtext>unmatched</mtext><mo>(</mo><mi>T</mi><mo>)</mo><mo>=</mo><mo>{</mo><mi>v</mi><mo>&#x2208;</mo><mtext>numbers</mtext><mo>(</mo><mi>T</mi><mo>)</mo><mo>:</mo><mi>v</mi><mo>&#x2209;</mo><mi mathvariant="script">N</mi><mo>}</mo></math><span class="tag">(7.1)</span></div>
 <p class="small">The pipeline's own findings must give an empty set (tested); any number the LLM writes that is not in <math><mi mathvariant="script">N</mi></math> counts as an invented claim.</p>
 
+<h2 id="flags">Stage 7b · Recommendation flags (0.7.0)</h2>
+<p>Code: <code>flags.py</code>, settings <code>[flags]</code>. Seven yes/no flags computed from metrics already in the file, for the next-session recommendation: the pipeline decides each flag, and the LLM may only word a recommendation from them (rule added to <code>llm_input</code>). A flag is <code>null</code> when the data it needs is missing. Every number in a flag's one-line reason also appears in its values or threshold (tested). Thresholds approved by Imran on 26 November 2026.</p>
+<p>Heart-rate drift at matched pace, with <math><msub><mover><mi>h</mi><mo>&#x203E;</mo></mover><mtext>E</mtext></msub></math> and <math><msub><mover><mi>h</mi><mo>&#x203E;</mo></mover><mtext>L</mtext></msub></math> the early and late window means:</p>
+<div class="eq"><math display="block"><mi>D</mi><mo>=</mo><mfrac><msub><mover><mi>h</mi><mo>&#x203E;</mo></mover><mtext>L</mtext></msub><msub><mover><mi>h</mi><mo>&#x203E;</mo></mover><mtext>E</mtext></msub></mfrac><mo>,</mo><mspace width="1em"/><mtext>hr_drift if </mtext><mi>D</mi><mo>&#x2265;</mo><mn>1.025</mn></math><span class="tag">(7.2)</span></div>
+<p class="small">This is the decoupling ratio of <span class="src p">SM22 s.2.3</span> (HR as a share of maximum, divided by speed relative to critical speed, late segment over early) with the speed term fixed by the treadmill, so it reduces to the HR ratio. The level is low below 1.1, moderate from 1.1 to below 1.2, high from 1.2 <span class="src p">SM22 s.2.4</span>. The authors call 1.025 "an arbitrary threshold representing a 2.5% increase" and the groups "an arbitrary classification" (s.4.1); they used 5 km segments of a marathon, not 5 min windows, and in their data decoupling came mostly from slowing (s.4.3). If no speed was recorded the windows are matched by cadence and the reason says so.</p>
+<div class="tablewrap"><table>
+  <tr><th>Flag</th><th>Triggered when</th><th>Basis</th></tr>
+  <tr><td><code>hr_drift</code></td><td>(7.2), with a level</td><td><span class="src p">SM22</span></td></tr>
+  <tr><td><code>hard_session</code></td><td>session RPE ≥ 7</td><td><span class="src p">FO01 Fig. 1</span> 7 = "Very Hard" on the modified CR-10 scale; a scale label, not a validated cut-off</td></tr>
+  <tr><td><code>high_session_load</code></td><td>RPE × minutes above the median of at least 3 earlier runs (<code>load_history</code>)</td><td><span class="src o">ours</span>; FO01 gives the load formula but no cut-off, and monotony and strain need a week of daily loads</td></tr>
+  <tr><td><code>contact_time_rose</code></td><td>the whole 95% CI of the late vs early contact-time change above 0, either foot</td><td><span class="src o">ours</span>; direction from AP21 (contact time increases with fatigue, 17 of 20 studies significant); no magnitude available</td></tr>
+  <tr><td><code>asymmetry_high</code></td><td>|SI| ≥ 15% in the early or late window</td><td><span class="src p">G18 p.623</span>, the commonly used threshold; it comes from strength tests (Knapik 1991, not read) and the authors question it, so weak for gait</td></tr>
+  <tr><td><code>asymmetry_grew</code></td><td>the whole 95% CI of |SI late| − |SI early| above 0</td><td><span class="src o">ours</span>; CI by bootstrapping each foot in each window (own random generator, so other results are unchanged)</td></tr>
+  <tr><td><code>low_confidence</code></td><td><code>sensor_moved</code>, a missing jump marker, 3 or more stops, or a longest unbroken steady stretch under 15 min</td><td><span class="src o">ours</span>; tells the LLM to soften the recommendation</td></tr>
+</table></div>
+<p class="small">On the saved runs (0.7.0): 22 Nov Foot Run raises <code>hr_drift</code> (157 vs 152 bpm, ratio 1.033, matched by cadence), <code>contact_time_rose</code> (both feet) and <code>low_confidence</code> (no end marker); asymmetry neither high (−6.6%, −6.9%) nor growing (+0.3 points, CI −0.6 to 1.4). 24 Nov raises <code>contact_time_rose</code> (left), <code>asymmetry_grew</code> (+2.2 points, CI 0.8 to 3.3) and <code>low_confidence</code> (both phones moved, 5 stops, 6 min longest stretch); not <code>hr_drift</code> (ratio 1.017). No November run has an RPE yet, so the load flags are not evaluated.</p>
+
 <!-- ============================================================ EVIDENCE -->
 <h2 id="tests">Known-answer tests</h2>
-<p>54 automated tests (<code>uv run --with-requirements requirements.txt python -m pytest</code> in <code>analysis/</code>). The ones that check methods against a planted truth:</p>
+<p>64 automated tests (<code>uv run --with-requirements requirements.txt python -m pytest</code> in <code>analysis/</code>). The ones that check methods against a planted truth:</p>
 <div class="tablewrap"><table>
   <tr><th>Stage</th><th>Planted truth</th><th>Result</th></tr>
   <tr><td>1 Read</td><td>Pod file with a micros() wrap; 1 g on z; 10.01 °/s on x</td><td>Wrap unwrapped; units within 0.01</td></tr>
@@ -364,6 +381,8 @@
   <tr><td>3 Sync (0.6.0)</td><td>Second phone whose jumps have no airborne dip; its clock started 1.7 s later</td><td>Marker transferred from the first phone, within 20 ms</td></tr>
   <tr><td>5 Frame (0.6.0)</td><td>Up vector turning 20° over 10 min, with one minute of an 80° pause</td><td>Pause replaced; tilt follows the slow turn (19° ± 2 at the end)</td></tr>
   <tr><td>5 Frame (0.6.0)</td><td>Phone lying flat during set-up, then strapped on and standing</td><td>Calibration uses the standing posture, not the set-up</td></tr>
+  <tr><td>7b Flags (0.7.0)</td><td>Hand-made metrics either side of each threshold (HR 150 → 154 and 153 bpm, RPE 6 and 7, SI 6.9% and 15.2%, CIs either side of 0)</td><td>Each flag raised or not as planted; null when data is missing; reasons use only their own numbers</td></tr>
+  <tr><td>6 Asymmetry CI (0.7.0)</td><td>Right foot 300 ms throughout, left 300 → 285 ms late: SI change 5.13 points</td><td>CI above 0 and centred within 1 point of the planted change</td></tr>
   <tr><td>5 Gait at 100 Hz (0.5.0)</td><td>Synthetic foot sensor at 100 Hz, contact time rising 214 → 234 ms over 5 min</td><td>No strides dropped; landing-time spread 0.2 ms around a constant +3.1 ms; rise recovered within 3 ms; contact times off the grid</td></tr>
 </table></div>
 <p class="small">Independent check on real data: a separate script reading the raw phone CSVs, without pipeline code, reproduced the pipeline's quality numbers exactly and confirmed the end markers on both phone runs. Stages 5 and 6 for pods are tested on synthetic data only until the first real pod run.</p>
@@ -385,10 +404,11 @@
   <tr><td><code>gait</code></td><td>prefilter 30 Hz · stride window 5 s · lag 0.5 to 1.5 s · mid-swing cut-off 60% · mid-stance 30 to 45% · TC = t5 (below 200 Hz: <code>tc_feature_low_rate</code> = t5, caveat <code>ct_low_rate</code>) · static 1 s, gyro &lt; 0.15 rad/s, |a| within 0.5 of g · CT 100 to 450 ms · stride 0.5 to 1.5 s · validated 10 to 20 km/h (events), 8 to 16 km/h (angles) · phone frame refresh 60 s, quietest 5%, outlier 15°, moved caveat 10°</td></tr>
   <tr><td><code>relationships</code></td><td>max lag 5 min · at least 15 minutes</td></tr>
   <tr><td><code>findings</code>, <code>input</code></td><td>max 8 findings · zip limit 1,000 MB unzipped</td></tr>
+  <tr><td><code>flags</code></td><td>HR ratio 1.025 / 1.1 / 1.2 · RPE ≥ 7 · |SI| ≥ 15% · load above 1.0 × median of ≥ 3 earlier runs · low confidence at ≥ 3 stops or &lt; 15 steady min</td></tr>
 </table></div>
 
 <h2 id="refs">References</h2>
-<p class="small">All read in full in this project; claim ledgers with quotations in <code>docs/analysis-design.md</code> sections 7 to 9.</p>
+<p class="small">All read in full in this project except AP21 (sections named below); claim ledgers with quotations in <code>docs/analysis-design.md</code> sections 7 to 9 and, for the flag sources, <code>docs/report-notes/pipeline.md</code> section 8.</p>
 <ul class="small">
   <li><strong>F18</strong> Falbriard M, Meyer F, Mariani B, Millet GP, Aminian K (2018). Accurate estimation of running temporal parameters using foot-worn inertial sensors. <em>Frontiers in Physiology</em> 9:610. doi:10.3389/fphys.2018.00610</li>
   <li><strong>F20</strong> Falbriard M, Meyer F, Mariani B, Millet GP, Aminian K (2020). Drift-free foot orientation estimation in running using wearable IMU. <em>Frontiers in Bioengineering and Biotechnology</em> 8:65. doi:10.3389/fbioe.2020.00065</li>
@@ -396,12 +416,15 @@
   <li><strong>G18</strong> Glassbrook DJ, Fuller JT, Alderson JA, Wills JA, Doyle TLA (2018). The symmetry angle identifies less clinically relevant inter-limb asymmetries than the symmetry index in healthy adults. <em>36th Conference of the International Society of Biomechanics in Sports</em>, pp. 622 to 625. commons.nmu.edu/isbs/vol36/iss1/141</li>
   <li><strong>TA25</strong> Takayama F, Aoyagi A (2025). Do heart rates of elite marathon runners exhibit room for drift? Implications for durability. <em>Frontiers in Sports and Active Living</em> 7:1571498. doi:10.3389/fspor.2025.1571498</li>
   <li><strong>FM22</strong> Ferri Marini C, Federici A, Skinner JS, et al. (2022). Effect of steady-state aerobic exercise intensity and duration on the relationship between reserves of heart rate and oxygen uptake. <em>PeerJ</em> 10:e13190. doi:10.7717/peerj.13190</li>
+  <li><strong>SM22</strong> Smyth B, Maunder E, Meyler S, Hunter B, Muniz-Pumares D (2022). Decoupling of internal and external workload during a marathon: an analysis of durability in 82,303 recreational runners. <em>Sports Medicine</em> 52:2283 to 2295. doi:10.1007/s40279-022-01680-5</li>
+  <li><strong>FO01</strong> Foster C, Florhaug JA, Franklin J, Gottschall L, Hrovatin LA, Parker S, Doleshal P, Dodge C (2001). A new approach to monitoring exercise training. <em>Journal of Strength and Conditioning Research</em> 15(1):109 to 115.</li>
+  <li><strong>AP21</strong> Apte S, Prigent G, Stöggl T, Martínez A, Snyder C, Gremeaux-Bader V, Aminian K (2021). Biomechanical response of the lower extremity to running-induced acute fatigue: a systematic review. <em>Frontiers in Physiology</em> 12:646042. doi:10.3389/fphys.2021.646042 (abstract to limitations read; used for the direction of change only)</li>
   <li><strong>L4</strong> DESE71003 Sensing and IoT, Lecture 4: data analysis (Imperial College London).</li>
 </ul>
 
 <footer>
   <p><strong>Background knowledge used, flagged above:</strong> an accelerometer at rest reads +g along the upward axis; free fall gives near-zero acceleration magnitude in flight; parabolic interpolation of a spectral peak and of event times; iOS's fused gravity estimate as the up direction while moving (checked against the standing calibration on 22 Nov); iOS reporting acceleration with gravity pointing down (checked against the 22 Nov phones at rest); the moving-block bootstrap; the effective-sample-size correction and 1.96/√n<sub>eff</sub> band for cross-correlation; the 2-minute HR settle time at the start of a segment.</p>
-  <p>Not cited, because not read: Knapik et al. (1991), Wingo (2015), Zifchock et al. (2008), Shimazu et al. (2020), which the papers above cite. No personal health data is shown on this page. Pipeline <code>runpod 0.6.1</code>, 25 November 2026. <a href="pipeline-explainer.html">Back to the overview</a>.</p>
+  <p>Not cited, because not read: Knapik et al. (1991), Wingo (2015), Zifchock et al. (2008), Shimazu et al. (2020), Maunder et al. (2021), which the papers above cite. No personal health data is shown on this page. Pipeline <code>runpod 0.7.0</code>, 26 November 2026. <a href="pipeline-explainer.html">Back to the overview</a>.</p>
 </footer>
 </main>
 </div>

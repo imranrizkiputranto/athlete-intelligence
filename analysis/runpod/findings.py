@@ -141,8 +141,11 @@ HEADLINE = ("cadence_spm.whole.both", "hr_mean_bpm.whole.both", "hr_drift_bpm_pe
             "running_min.whole.both", "contact_time_ms.whole.left", "contact_time_ms.whole.right")
 
 
+FLAG_KEYS = ("id", "label", "triggered", "reason", "values", "threshold", "basis", "level")
+
+
 def build_llm_input(run: dict, windows: dict, findings: list[dict], metrics_list: list[dict],
-                    caveat_codes: list[str], cfg) -> dict:
+                    caveat_codes: list[str], cfg, flags: list[dict] | None = None) -> dict:
     ids = {i for f in findings for i in f["metric_ids"]} | set(HEADLINE)
     mets = [{k: v for k, v in m.items() if k not in ("method",)} for m in metrics_list
             if m["id"] in ids and m["status"] in ("ok", "caveat")]
@@ -160,8 +163,12 @@ def build_llm_input(run: dict, windows: dict, findings: list[dict], metrics_list
         "caveats": [CAVEAT_TEXT[c] for c in dict.fromkeys(list(caveat_codes) + [c for m in mets for c in m.get("caveats") or []])
                     if c in CAVEAT_TEXT],
         "not_available": not_avail,
+        # recommendation flags (0.7.0): decided by the Pipeline, not by the LLM
+        "flags": [{k: f[k] for k in FLAG_KEYS if k in f} for f in (flags or [])],
         "rules": ("Only state numbers that appear above, with their units. Keep every number exactly as given. "
-                  "Do not infer causes. Say when something was not measured."),
+                  "Do not infer causes. Say when something was not measured. "
+                  "Base any recommendation only on the flags: do not add, remove or re-decide a flag; "
+                  "a flag with triggered null was not evaluated."),
     }
 
 

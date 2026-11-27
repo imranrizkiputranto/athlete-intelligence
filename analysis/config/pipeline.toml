@@ -154,6 +154,19 @@ min_minutes = 15                 # usable minutes in one steady segment (after s
 [findings]
 max_findings = 8
 
+[flags]
+# Recommendation flags (CTI-8, approved by Imran 26 Nov). "source" = threshold from a paper read in full;
+# "ours" = project choice. Sources and their limits: docs/report-notes/pipeline.md section 8.
+hr_drift_ratio_onset = 1.025     # source: Smyth et al. 2022 s.2.3 (onset of decoupling); the authors call it arbitrary
+hr_drift_ratio_moderate = 1.1    # source: Smyth et al. 2022 s.2.4 (groups; "an arbitrary classification")
+hr_drift_ratio_high = 1.2
+hard_session_rpe = 7             # source: Foster et al. 2001 Fig. 1 (modified CR-10: 7 = Very Hard)
+asymmetry_si_pct = 15.0          # source: Glassbrook et al. 2018 p.623 (common SI threshold; from strength tests)
+load_vs_median_factor = 1.0      # ours: load above the median of this runner's earlier runs
+load_history_min_runs = 3        # ours
+low_confidence_stops = 3         # ours: three or more stops
+low_confidence_steady_min = 15   # ours: same as [relationships] min_minutes
+
 [output]
 # Where `python -m runpod run` writes results unless --out is given
 # (relative to the repo root).
