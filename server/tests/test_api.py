@@ -423,3 +423,21 @@ def test_api_key_guard(client, monkeypatch):
     monkeypatch.setattr(settings, "phone_keys", "hr:key-hr")         # ingest keeps its own key
     r = client.post("/ingest", json=_batch(msg=9, device="dev-g"), headers={"Authorization": "key-hr"})
     assert r.status_code == 200
+
+
+def test_startup_survives_index_failure(monkeypatch):
+    """Railway, 27 Nov: MongoDB refused index builds (disk nearly full) and the API crashed at startup."""
+    import asyncio
+    from app import db as dbmod
+
+    async def refuse(_db):
+        raise RuntimeError("index build: insufficient disk space")
+
+    monkeypatch.setattr(dbmod, "_create_indexes", refuse)
+
+    async def run():
+        await dbmod.connect()       # must not raise
+        assert dbmod.get_db() is not None
+        await dbmod.close()
+
+    asyncio.run(run())

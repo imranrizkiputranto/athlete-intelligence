@@ -7,8 +7,10 @@ Collections:
   analyses       analysis JSON produced by the Pipeline, one per processing
   explanations   LLM explanations with prompt, model, response, cost, time, number check
   upload_events  every upload attempt, including failures (RQ5)
+  ingest_batches one per streamed Sensor Logger batch (CTI-14)
 """
 
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
@@ -18,13 +20,21 @@ from pymongo.asynchronous.database import AsyncDatabase
 
 from .config import settings
 
+log = logging.getLogger("runpod")
 _client: AsyncMongoClient | None = None
 
 
 async def connect() -> None:
     global _client
     _client = AsyncMongoClient(settings.mongo_url, tz_aware=True, serverSelectionTimeoutMS=5000)
-    db = get_db()
+    try:
+        await _create_indexes(get_db())
+    except Exception:  # e.g. MongoDB refusing index builds when its disk is nearly full (Railway, 27 Nov)
+        # Indexes only speed up lookups; serving uploads and ingest matters more than having them.
+        log.warning("could not create MongoDB indexes; continuing without them", exc_info=True)
+
+
+async def _create_indexes(db: AsyncDatabase) -> None:
     await db.runs.create_index([("start_unix", ASCENDING)])
     await db.runs.create_index([("created_at", DESCENDING)])
     await db.pod_files.create_index([("pod_id", ASCENDING), ("original_name", ASCENDING), ("crc32", ASCENDING)])

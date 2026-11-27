@@ -1,6 +1,6 @@
 # cloud/ (hosting)
 
-Decided 25 Nov (project log, Decisions): **everything on Railway**, one project, Trial first and Hobby before the first real laced-in run. Built in CTI-14 (27 Nov). The server code is in `../server/`; this file says how it is hosted.
+Decided 25 Nov (project log, Decisions): **everything on Railway**, one project, Trial first and Hobby before the first real laced-in run. **On Hobby since 27 Nov.** Built in CTI-14 (27 Nov). The server code is in `../server/`; this file says how it is hosted.
 
 ## What runs where
 
@@ -8,9 +8,9 @@ The whole Railway project is defined in code: `.railway/railway.ts` (Railway "In
 
 | Railway resource | What | In `.railway/railway.ts` |
 | :--- | :--- | :--- |
-| `MongoDB` | Railway's MongoDB template (`mongo:8`, single node, region `iad`) with volume `mongodb-volume` (500 MB) | Pulled from Railway with `railway config pull` |
+| `MongoDB` | Railway's MongoDB template (`mongo:8`, single node, region `iad`) with volume `mongodb-volume` (1 GB) | Pulled from Railway with `railway config pull` |
 | `api` | `server/` built from GitHub `imranrizkiputranto/running-pod`, branch `main`, with `server/Dockerfile` and the repo root as build context (the server runs the Pipeline from `analysis/` in-process); health check `/`; restart on failure (5 retries) | Added 27 Nov |
-| `api-data` | Volume mounted on `api` at `/data` (raw push batches, uploaded exports); 500 MB on Trial | Added 27 Nov |
+| `api-data` | Volume mounted on `api` at `/data` (raw push batches, uploaded exports); 3 GB | Added 27 Nov |
 
 Every push to `main` that touches `server/`, `analysis/runpod/`, `analysis/config/` or `.railway/` redeploys the API (`watchPatterns`). Dashboard-only changes do not. Railway does not read `.railway/` on deploy: changes to the file take effect through `railway config plan` and `railway config apply`.
 
@@ -39,5 +39,7 @@ Phones reach the API over HTTPS at its Railway domain: Sensor Logger HTTP Push p
 Measured locally in a container capped at 1 GB (27 Nov): analysing the 22 Nov Foot Run (three phones, 31 min) peaked at 596 MiB, so the Pipeline fits Trial's RAM with some margin.
 
 Storage per run (estimate from the 26 Nov home push test, worklog): about 6.3 MB/min raw for three phones with only the streams the Pipeline reads, about 1.7 MB/min gzipped, so about 67 MB per 40 min run on the volume. Trial's 0.5 GB holds about 7 streamed runs (fewer if export zips are also uploaded, 45 to 150 MB per run); Hobby's 5 GB about 70. Decision: Railway volume, no Cloudflare R2 for now.
+
+**Why Hobby came early (27 Nov):** the first deploy on Trial crashed at startup. MongoDB refuses to build indexes with less than 500 MB free (its default `indexBuildMinAvailableDiskSpaceMB`), but its own Trial volume was 500 MB in total with about 223 MiB free; the API created its indexes at startup, so it crashed and the health check never answered. Imran upgraded to Hobby; the volumes are now MongoDB 1 GB and `api-data` 3 GB (`.railway/railway.ts`), and the server now logs a warning and keeps running if index creation fails.
 
 Sources (read 27 Nov): docs.railway.com/infrastructure-as-code and its reference; type definitions of the `railway` package 3.19.1 (`build.dockerfilePath`, `build.watchPatterns`, `deploy.healthcheckPath`, `deploy.restartPolicyType`); docs.railway.com/reference/volumes (volume sizes per plan).

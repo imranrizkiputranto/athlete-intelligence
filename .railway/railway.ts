@@ -7,17 +7,20 @@ import { defineRailway, github, mongo, preserve, project, service, volume } from
 // whatever is set in the Railway dashboard (PHONE_KEYS, API_KEY, OPENROUTER_API_KEY).
 export default defineRailway(() => {
   const MongoDB = mongo("MongoDB", { region: "iad" });
+  // Volume 1 GB (Hobby, 27 Nov): MongoDB refuses index builds with under 500 MB free (its default
+  // indexBuildMinAvailableDiskSpaceMB), and on Trial's 500 MB volume only about 223 MiB was free.
   MongoDB.deploy = { multiRegionConfig: { iad: { numReplicas: 1 } }, startCommand: "docker-entrypoint.sh mongod --ipv6 --bind_ip ::,0.0.0.0 --setParameter diagnosticDataCollectionEnabled=false" };
   MongoDB.networking = { privateNetworkEndpoint: "mongodb" };
-  const mongodbVolume = volume("mongodb-volume", { alerts: { usage: { "100": {}, "80": {}, "95": {} } }, allowOnlineResize: true, region: "iad", sizeMB: 500 });
+  const mongodbVolume = volume("mongodb-volume", { alerts: { usage: { "100": {}, "80": {}, "95": {} } }, allowOnlineResize: true, region: "iad", sizeMB: 1024 });
 
   // Raw push batches and uploaded Sensor Logger exports (DATA_DIR=/data in server/Dockerfile).
-  // Trial allows 0.5 GB per volume; raise sizeMB after the upgrade to Hobby (5 GB).
+  // 3 GB on Hobby (5 GB allowed): about 67 MB per streamed three-phone run, 45 to 150 MB of export
+  // zips per run when uploaded as a fallback. Volumes can grow later but not shrink.
   const apiData = volume("api-data", {
     alerts: { usage: { "100": {}, "80": {}, "95": {} } },
     allowOnlineResize: true,
     region: "iad",
-    sizeMB: 500,
+    sizeMB: 3072,
   });
 
   // FastAPI server plus the Pipeline. Built from server/Dockerfile with the repo root as the

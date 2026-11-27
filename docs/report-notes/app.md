@@ -2,6 +2,7 @@
 
 ## What's new for the report
 
+- 27 Nov · CTI-14 · **in progress** · First Railway deploy failed: MongoDB needs 500 MB free to build indexes and Trial's 500 MB volume had about 223 MiB free, so the API crashed at startup. Upgraded to Hobby; volumes MongoDB 1 GB, run data 3 GB (about 45 streamed three-phone runs at about 67 MB each); index creation no longer stops the server · see section 4
 - 27 Nov · CTI-14 · **in progress** · Server ready for Railway: `POST /ingest` stores each 1 s push batch gzip-compressed with a per-phone key and logs it for RQ5; `/api` locked with an API key until the login; container checked locally (Foot Run analysed in a 1 GB container, peak 596 MiB, results unchanged); storage about 67 MB per 40 min three-phone run, so Trial's 0.5 GB volume holds about 7 runs · see sections 2, 4
 - 27 Nov · CTI-7 · Run notes and RPE entered (RPE 3, 4, 3, 7; loads 13, 124, 32, 197 AU); all four November runs now give metrics identical to Pipeline 0.6.1 (Test 20, Foot 37, Shin 13, 24 Nov 37 of 37), 24 Nov matched by speed (contact time L +4.1%, R +0.5%, HR +3 bpm, drift 0.06 bpm/min) · see section 4
 - 26 Nov · CTI-7 · Three-phone runs on the dashboard: each Sensor Logger export stored with a role (left, right, HR; `server/app/roles.py`), foot zips sent to the Pipeline as feet; 22 Nov Foot, Test and Shin runs give metrics and findings identical to Pipeline 0.6.1 (Foot Run contact time L 356.3 ms, R 333.7 ms; late vs early +1.1%, +0.8%; HR drift 0.19 bpm/min); · see sections 1, 2, 3, 4
