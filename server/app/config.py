@@ -17,6 +17,9 @@ class Settings(BaseSettings):
 
     # "pod1:key1,pod2:key2" (upload.md section 3)
     pod_keys: str = ""
+    # Sensor Logger HTTP Push (CTI-14): "left:<key>,right:<key>,hr:<key>", one key per phone
+    phone_keys: str = ""
+    max_ingest_bytes: int = 10 * 1024 * 1024  # one 1 s batch is about 120 kB with every motion stream
     max_upload_bytes: int = 200 * 1024 * 1024
     max_hr_bytes: int = 200 * 1024 * 1024  # a Sensor Logger export zip is 62 MB or more
     group_window_s: int = 600  # files starting within ±10 min join one run
@@ -34,11 +37,19 @@ class Settings(BaseSettings):
     openrouter_url: str = "https://openrouter.ai/api/v1/chat/completions"
     llm_timeout_s: float = 90.0
 
+    # When set (hosted server), every /api request needs this key in X-Api-Key, until the
+    # dashboard login (CTI-19). Empty locally, so the local dashboard works as before.
+    api_key: str = ""
+
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
     def pod_key_map(self) -> dict[str, str]:
         pairs = (p.split(":", 1) for p in self.pod_keys.split(",") if ":" in p)
         return {pod.strip(): key.strip() for pod, key in pairs if pod.strip() and key.strip()}
+
+    def phone_key_map(self) -> dict[str, str]:
+        pairs = (p.split(":", 1) for p in self.phone_keys.split(",") if ":" in p)
+        return {name.strip(): key.strip() for name, key in pairs if name.strip() and key.strip()}
 
     def pod_foot_map(self) -> dict[str, str]:
         pairs = (p.split(":", 1) for p in self.pod_feet.split(",") if ":" in p)

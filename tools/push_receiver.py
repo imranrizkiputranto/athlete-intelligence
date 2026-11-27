@@ -227,7 +227,7 @@ def summary(stats: Stats) -> None:
     for dev in sorted(stats.dev_arrivals):
         da = stats.dev_arrivals[dev]
         span = da[-1] - da[0]
-        iv = sorted(b - c for c, b in zip(da, da[1:]))
+        iv = sorted(b - c for c, b in zip(da, da[1:], strict=False))
         dgaps = [g for g in iv if g > GAP_S]
         print(f"\nPhone {dev}: {len(da)} batches over {span:.1f} s"
               + (f", interval median {iv[len(iv) // 2]:.2f} s, max {iv[-1]:.2f} s" if iv else "")

@@ -33,6 +33,9 @@ async def connect() -> None:
     await db.analyses.create_index([("run_id", ASCENDING), ("created_at", DESCENDING)])
     await db.explanations.create_index([("run_id", ASCENDING), ("created_at", DESCENDING)])
     await db.upload_events.create_index([("received_at", DESCENDING)])
+    await db.ingest_batches.create_index([("device_id", ASCENDING), ("session_id", ASCENDING),
+                                          ("message_id", ASCENDING)])
+    await db.ingest_batches.create_index([("received_at", DESCENDING)])
 
 
 async def close() -> None:

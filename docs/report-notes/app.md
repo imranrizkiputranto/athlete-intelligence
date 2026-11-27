@@ -2,6 +2,7 @@
 
 ## What's new for the report
 
+- 27 Nov · CTI-14 · **in progress** · Server ready for Railway: `POST /ingest` stores each 1 s push batch gzip-compressed with a per-phone key and logs it for RQ5; `/api` locked with an API key until the login; container checked locally (Foot Run analysed in a 1 GB container, peak 596 MiB, results unchanged); storage about 67 MB per 40 min three-phone run, so Trial's 0.5 GB volume holds about 7 runs · see sections 2, 4
 - 27 Nov · CTI-7 · Run notes and RPE entered (RPE 3, 4, 3, 7; loads 13, 124, 32, 197 AU); all four November runs now give metrics identical to Pipeline 0.6.1 (Test 20, Foot 37, Shin 13, 24 Nov 37 of 37), 24 Nov matched by speed (contact time L +4.1%, R +0.5%, HR +3 bpm, drift 0.06 bpm/min) · see section 4
 - 26 Nov · CTI-7 · Three-phone runs on the dashboard: each Sensor Logger export stored with a role (left, right, HR; `server/app/roles.py`), foot zips sent to the Pipeline as feet; 22 Nov Foot, Test and Shin runs give metrics and findings identical to Pipeline 0.6.1 (Foot Run contact time L 356.3 ms, R 333.7 ms; late vs early +1.1%, +0.8%; HR drift 0.19 bpm/min); · see sections 1, 2, 3, 4
 - 26 Nov · CTI-7 · Overlapping analyses: a result whose inputs changed while it ran is dropped (8 dropped while importing the four runs) · see sections 3, 4
@@ -51,7 +52,7 @@
 2. Files whose header start times are within ±600 s join the same run (`server/app/services.py`, `group_window_s` in `config.py`).
 3. Phone sessions: the runner creates a run on the dashboard, enters run notes and RPE, and uploads the Sensor Logger export zip (up to 200 MB).
 4. A background task calls `runpod.pipeline.analyse_run(pod_files, hr_files, run_notes, run_id, label)` (`server/app/pipeline.py`) and stores the returned analysis JSON. The server rejects contract versions other than `analysis-output v0.1`.
-3b. Streaming (decided 25 Nov, not built yet; CTI-14, CTI-18): each phone's Sensor Logger HTTP Push sends JSON batches every 1 s over mobile data to the server on Railway; the server groups the three phones into one run and processes it on session end. Local recording on each phone stays on as backup and as the reference for stream loss (RQ5). Payload format: section 4, "HTTP Push home test".
+3b. Streaming (decided 25 Nov; `POST /ingest` built 27 Nov in CTI-14, grouping and processing in CTI-18): each phone's Sensor Logger HTTP Push sends JSON batches every 1 s over mobile data to the server on Railway; the server groups the three phones into one run and processes it on session end. Local recording on each phone stays on as backup and as the reference for stream loss (RQ5). Payload format: section 4, "HTTP Push home test".
 3a. Three-phone runs (since 26 Nov): one export per phone into the Left foot, Right foot and HR phone slots; the server maps each role to a Pipeline input (`server/app/roles.py`).
 5. The dashboard reads `/api/...` (Vite proxies to port 8080) and draws findings, early vs late comparisons, charts and caveats from the contract fields.
 6. On request, the Ask tab sends one fixed question plus the analysis's `llm_input` to OpenRouter; the reply is stored with its number check.
@@ -69,6 +70,8 @@ Raw 500 Hz samples never go into MongoDB (decision A3: no time-series collection
 **What is sent to the LLM:** only the `llm_input` block of the analysis, not the whole analysis JSON (since 14 Nov, decision A8; before that, on the invented sample run only, the analysis without its series). `llm_input` holds the run date, session type, duration, RPE and load, the Pipeline's findings, the metrics those findings use plus three headline metrics, caveat texts, what was not measured, and rules (`docs/contracts/analysis-output.md` section 5). It has no raw samples, time series, device IDs or wall-clock times beyond the date. For the 27 Oct run it is 6,067 characters (measured from the stored analysis, 17 Nov). It is still health data going to OpenRouter and the model's host, and free models may log prompts (`server/.env.example`, `README.md` "Data and privacy").
 
 **Auth:** one key per pod in the `X-Pod-Key` header, compared in constant time, keys only in the untracked `server/.env` and the pod's untracked `secrets.h`. Plain HTTP on the home network, so a key is visible to anyone sniffing the same Wi-Fi (stated limitation). The dashboard API has no login while local (`upload.md` section 8, open question 3). MongoDB listens on 127.0.0.1 only.
+
+**Hosted (27 Nov, CTI-14, in progress):** Railway project with MongoDB and the API built from GitHub (`server/Dockerfile`; project defined in `.railway/railway.ts`); raw push batches on a Railway volume at `/data`; `/api` needs `X-Api-Key` until the dashboard login (CTI-19). Details: `cloud/README.md`.
 
 **Local vs hosted:** local only. Hosting options (all-Railway, or Railway plus MongoDB Atlas) are described in `cloud/README.md` and the project log (23 Oct) but not started; no account is created without Imran's approval.
 
@@ -140,6 +143,8 @@ All from local runs on one laptop. **No Wi-Fi transfer from a pod has happened y
 | 24 Nov run | 137.7 MB | 28.5 s | 28.6 s | 37 of 37 identical once the speed schedule was entered (27 Nov); one finding names the block "part 1" (no label) | same |
 
 Run notes and RPE (Imran, 27 Nov): RPE 3, 4, 3 and 7; session load 13, 124, 32 and 197 AU (Test, Foot, Shin, 24 Nov). Source: MongoDB `runs.rpe`, analysis `run.session_load_au`.
+
+**Hosting checks (CTI-14, 27 Nov, local container; `docs/worklog.md` 27 Nov, `cloud/README.md`):** image 1.1 GB; 22 Nov Test Run analysed in the container in 8.2 s (Pipeline 0.7.0); 22 Nov Foot Run in a container capped at 1 GB (Railway Trial RAM) peaked at 596 MiB, 14.4 s, results identical. Storage estimate: about 1.7 MB/min gzipped for three phones, about 67 MB per 40 min run; Trial volume 0.5 GB, Hobby 5 GB (docs.railway.com/reference/volumes, read 27 Nov).
 
 ## 5. Figures available or worth making
 

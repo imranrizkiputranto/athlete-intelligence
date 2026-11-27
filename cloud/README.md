@@ -1,10 +1,43 @@
-# cloud/ (placeholder)
+# cloud/ (hosting)
 
-The local server is in `../server/` (13 Nov 2026). This folder is for online hosting only, which is optional and not started. The cloud provider is not decided:
+Decided 25 Nov (project log, Decisions): **everything on Railway**, one project, Trial first and Hobby before the first real laced-in run. Built in CTI-14 (27 Nov). The server code is in `../server/`; this file says how it is hosted.
 
-- Option A: all on Railway (Python API, MongoDB from Railway's template with backups on, Railway S3-compatible bucket).
-- Option B: Railway API + MongoDB Atlas free cluster + Railway bucket.
+## What runs where
 
-Rule for both: raw 500 Hz IMU files live in the bucket as files, never as database documents. MongoDB holds records (sessions, per-step metrics, nightly recovery, weather, effort, recommendations).
+The whole Railway project is defined in code: `.railway/railway.ts` (Railway "Infrastructure as Code", TypeScript, package `railway` pinned in `.railway/package.json`). It replaced `railway.json` ("Config as Code"), which the Railway CLI says stops being read on 2026-12-01 and which new services cannot use.
 
-No accounts are created and nothing is deployed until Imran approves it.
+| Railway resource | What | In `.railway/railway.ts` |
+| :--- | :--- | :--- |
+| `MongoDB` | Railway's MongoDB template (`mongo:8`, single node, region `iad`) with volume `mongodb-volume` (500 MB) | Pulled from Railway with `railway config pull` |
+| `api` | `server/` built from GitHub `imranrizkiputranto/running-pod`, branch `main`, with `server/Dockerfile` and the repo root as build context (the server runs the Pipeline from `analysis/` in-process); health check `/`; restart on failure (5 retries) | Added 27 Nov |
+| `api-data` | Volume mounted on `api` at `/data` (raw push batches, uploaded exports); 500 MB on Trial | Added 27 Nov |
+
+Every push to `main` that touches `server/`, `analysis/runpod/`, `analysis/config/` or `.railway/` redeploys the API (`watchPatterns`). Dashboard-only changes do not. Railway does not read `.railway/` on deploy: changes to the file take effect through `railway config plan` and `railway config apply`.
+
+Variables are managed by the file. Plain values (`MONGO_DB`, `PIPELINE_MODE`) and the reference to MongoDB's `MONGO_URL` are written in it; secrets (`PHONE_KEYS`, `API_KEY`, `OPENROUTER_API_KEY`) are `preserve()`, so their values live only in the Railway dashboard. A variable added in the dashboard but missing from the file is removed by the next apply.
+
+Phones reach the API over HTTPS at its Railway domain: Sensor Logger HTTP Push posts to `https://<domain>/ingest` with the phone's key in the Auth Header (see `server/README.md`, "Streaming ingest").
+
+## Set-up and changes (Imran: account, logins and secret values are never handled by an agent)
+
+1. Railway CLI 4.x is too old for `railway config`; install the current one with `npm install -g @railway/cli`.
+2. `railway login`, then `railway link` (workspace, project `running-pod`, environment `production`; skip the service question).
+3. `cd .railway && npm install` (the `railway` package the file imports).
+4. `railway config plan`: read the plan; stop if it shows anything to destroy.
+5. `railway config apply`.
+6. In the dashboard, on the `api` service: set `PHONE_KEYS` = `left:<key>,right:<key>,hr:<key>` and `API_KEY` = `<key>` (each key from `openssl rand -hex 16`; `API_KEY` locks `/api`, which holds health data, until the dashboard login, CTI-19), optionally `OPENROUTER_API_KEY`; then Networking, generate a public domain (generated domains are not kept in the file).
+7. Health check: `https://<domain>/` returns `{"ok": true, ...}`.
+
+## Limits that matter (Railway docs, read 27 Nov)
+
+| | Trial | Hobby |
+| :--- | :--- | :--- |
+| Volume per service | 0.5 GB | 5 GB |
+| RAM per service | 1 GB | more (check plan page) |
+| Credit | one-time $5 | $5 a month included |
+
+Measured locally in a container capped at 1 GB (27 Nov): analysing the 22 Nov Foot Run (three phones, 31 min) peaked at 596 MiB, so the Pipeline fits Trial's RAM with some margin.
+
+Storage per run (estimate from the 26 Nov home push test, worklog): about 6.3 MB/min raw for three phones with only the streams the Pipeline reads, about 1.7 MB/min gzipped, so about 67 MB per 40 min run on the volume. Trial's 0.5 GB holds about 7 streamed runs (fewer if export zips are also uploaded, 45 to 150 MB per run); Hobby's 5 GB about 70. Decision: Railway volume, no Cloudflare R2 for now.
+
+Sources (read 27 Nov): docs.railway.com/infrastructure-as-code and its reference; type definitions of the `railway` package 3.19.1 (`build.dockerfilePath`, `build.watchPatterns`, `deploy.healthcheckPath`, `deploy.restartPolicyType`); docs.railway.com/reference/volumes (volume sizes per plan).

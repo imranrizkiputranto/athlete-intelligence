@@ -260,7 +260,8 @@ async def move_file(file_id: str, body: MoveIn, background: BackgroundTasks):
         role = f.get("role") or "hr"
         slot = {"run_id": target, "role": role} if role != "hr" else \
             {"run_id": target, "$or": [{"role": "hr"}, {"role": {"$exists": False}}]}
-        await db.hr_files.update_many(slot, {"$set": {"run_id": None, "replaced_at": now(), "replaced_from_run": target}})
+        await db.hr_files.update_many(slot, {"$set": {"run_id": None, "replaced_at": now(),
+                                                      "replaced_from_run": target}})
     await coll.update_one({"_id": file_id}, {"$set": {"run_id": target}})
     for rid in {old, target} - {None}:
         pods = await db.pod_files.distinct("pod_id", {"run_id": rid, "kind": "run"})

@@ -61,6 +61,35 @@ Model: `openrouter/free` (OpenRouter's free-models router, OpenAI-compatible cha
 
 Only the analysis's `llm_input` block is sent (the Pipeline's findings, the metrics behind them and the caveats; no raw data, series or device IDs). The prompt (`app/llm.py`, version `explain-v0.3`) asks the model to refine the Pipeline's findings without adding, changing or rounding numbers or adding causes. Every number in the reply is matched against `llm_input` (`check_numbers`) and reported as found, rounded or not found; the dashboard marks each one. This is health data going to a third party (OpenRouter and the model's host); free models may log prompts. Covered in the evaluation.
 
-## Security (local only)
+## Streaming ingest (Sensor Logger HTTP Push, CTI-14)
 
-MongoDB is bound to `127.0.0.1`. Pod uploads need the per-pod key. The `/api` routes have **no login** yet and the server listens on the local network: run it only on a trusted network (open question 3 in `upload.md`).
+`POST /ingest`: each phone posts one JSON batch per second (`{messageId, sessionId, deviceId, payload: [{name, time, values}]}`, format measured 26 Nov, `docs/worklog.md`).
+
+- **Key:** set `PHONE_KEYS=left:<key>,right:<key>,hr:<key>` on the server and type the phone's key into Sensor Logger's "Auth Header". `Authorization: <key>` and `Authorization: Bearer <key>` are both accepted; anything else is 401.
+- **Stored:** the body as received, gzip-compressed, at `DATA_DIR/raw/push/<deviceId>/<sessionId>/<messageId>.json.gz`. A resent message is kept beside the first.
+- **Logged** (MongoDB `ingest_batches`, one row per batch, RQ5): phone name, device and session IDs, `messageId`, arrival time, samples, first and last sample time (ns), raw and gzip bytes, handling time, and whether it was Sensor Logger's test-button batch.
+- Not yet: grouping the three phones into a run and running the Pipeline (CTI-18).
+
+Test with curl:
+
+```bash
+curl -X POST https://<host>/ingest -H "Authorization: <key>" -H "Content-Type: application/json" \
+  -d '{"messageId":0,"sessionId":"s1","deviceId":"d1","payload":[{"name":"test","time":0,"values":[]}]}'
+```
+
+## Hosting (Railway, CTI-14)
+
+`server/Dockerfile` (build context = repo root, so `analysis/` is included); the Railway project (services, volume, variables, build and health check) is defined in `.railway/railway.ts` (Railway Infrastructure as Code). Set-up, variables and limits: `cloud/README.md`. Build and run the same image locally:
+
+```bash
+docker build -f server/Dockerfile -t runpod-server .
+docker run -p 8080:8080 -e MONGO_URL=mongodb://host.docker.internal:27017 -e PHONE_KEYS=left:k1 runpod-server
+```
+
+Lint: `uv run ruff check . ../tools/push_receiver.py`.
+
+## Security
+
+- MongoDB is bound to `127.0.0.1` locally; on Railway it is reachable only inside the project (no public TCP proxy).
+- Pod uploads need the per-pod key; streaming ingest the per-phone key.
+- The `/api` routes have **no login** yet (CTI-19). Locally the server listens on the home network, so run it only on a trusted network. On Railway, set `API_KEY`: every `/api` request then needs it in `X-Api-Key`.

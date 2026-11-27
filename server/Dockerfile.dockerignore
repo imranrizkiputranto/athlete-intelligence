@@ -1,0 +1,14 @@
+# Build context is the repo root (see Dockerfile). Keep data, secrets and local caches out of
+# the image: raw health data must never be built into it.
+**
+!server/
+!analysis/
+server/.env
+server/.venv/
+server/.pytest_cache/
+**/__pycache__/
+**/*.pyc
+analysis/.venv/
+analysis/.pytest_cache/
+analysis/notebooks/
+analysis/tests/

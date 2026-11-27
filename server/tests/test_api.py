@@ -160,7 +160,8 @@ def test_run_notes_reach_the_pipeline(client):
     from app.pipeline import run_notes
     run = client.get(f"/api/runs/{run_id}").json()["run"]
     sent = run_notes(run)
-    assert sent["rpe"] == 6 and sent["session_type"] == "threshold 2x15" and sent["speed_schedule"][0]["speed_kmh"] == 7.2
+    assert sent["rpe"] == 6 and sent["session_type"] == "threshold 2x15"
+    assert sent["speed_schedule"][0]["speed_kmh"] == 7.2
 
 
 def test_pod_feet_from_config():
@@ -258,8 +259,8 @@ def test_roles_map_to_pipeline_inputs():
 
 def test_three_slot_upload_and_replace(client):
     run_id = client.post("/api/runs").json()["run_id"]
-    up = lambda role, name, body=b"PK\x03\x04 fake": client.post(f"/api/runs/{run_id}/phones/{role}",
-                                                               files={"file": (name, body)})
+    def up(role, name, body=b"PK\x03\x04 fake"):
+        return client.post(f"/api/runs/{run_id}/phones/{role}", files={"file": (name, body)})
     assert up("left", "Left.zip").json()["role"] == "left"
     assert up("right", "Right.zip").status_code == 200
     assert up("hr", "HRM.zip").status_code == 200
@@ -328,7 +329,8 @@ def test_shin_mount_changes_position(client):
     pods, _ = pipeline_inputs([{"path": "/x/l.zip", "role": "left", "mount": "shin"}])
     assert pods[0]["position"] == "left front shin (phone pointing down)"
     run_id = client.post("/api/runs").json()["run_id"]
-    fid = client.post(f"/api/runs/{run_id}/phones/right?mount=shin", files={"file": ("R.zip", b"PK fake")}).json()["file_id"]
+    fid = client.post(f"/api/runs/{run_id}/phones/right?mount=shin",
+                      files={"file": ("R.zip", b"PK fake")}).json()["file_id"]
     assert client.get(f"/api/runs/{run_id}").json()["hr_files"][0]["mount"] == "shin"
     assert client.patch(f"/api/files/{fid}/mount", json={"mount": "foot"}).json()["mount"] == "foot"
     assert client.patch(f"/api/files/{fid}/mount", json={"mount": "knee"}).status_code == 422
@@ -352,3 +354,72 @@ def test_moving_a_foot_phone_keeps_one_per_slot(client):
     client.patch(f"/api/files/{fid}", json={"run_id": a})
     lefts = [f for f in client.get(f"/api/runs/{a}").json()["hr_files"] if f["role"] == "left"]
     assert [f["original_name"] for f in lefts] == ["L_b.zip"]
+
+
+# ---------------------------------------------------------------- streaming ingest (CTI-14)
+def _batch(msg=0, device="dev-aaaa", session="sess-1", n=100, name="accelerometer"):
+    t0 = 1795800000 * 10**9 + msg * 10**9
+    return {"messageId": msg, "sessionId": session, "deviceId": device,
+            "payload": [{"name": name, "time": t0 + k * 10**7, "values": {"x": 0.1, "y": 0.2, "z": 9.8}}
+                        for k in range(n)]}
+
+
+def test_ingest_rejects_bad_key(client, monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "phone_keys", "left:key-left,hr:key-hr")
+    assert client.post("/ingest", json=_batch()).status_code == 401
+    assert client.post("/ingest", json=_batch(), headers={"Authorization": "nope"}).status_code == 401
+    assert client.post("/ingest", json=_batch(), headers={"Authorization": "Bearer key-hrx"}).status_code == 401
+
+
+def test_ingest_stores_gzip_and_logs(client, monkeypatch):
+    import gzip
+    import json as _json
+    from pathlib import Path
+    from app.config import settings
+    monkeypatch.setattr(settings, "phone_keys", "left:key-left,hr:key-hr")
+    db = MongoClient(os.environ.get("MONGO_URL", "mongodb://127.0.0.1:27017"))["runpod_test"]
+    for i, auth in enumerate(["key-left", "Bearer key-left"]):     # both header forms
+        r = client.post("/ingest", json=_batch(msg=i), headers={"Authorization": auth})
+        assert r.status_code == 200 and r.json() == {"ok": True}
+    # a gzip-encoded body is accepted too
+    body = gzip.compress(_json.dumps(_batch(msg=2, device="dev-bbbb")).encode())
+    r = client.post("/ingest", content=body, headers={"Authorization": "key-hr", "Content-Encoding": "gzip",
+                                                      "Content-Type": "application/json"})
+    assert r.status_code == 200
+    rows = list(db.ingest_batches.find({"result": "saved"}).sort("message_id", 1))
+    assert [(x["phone"], x["device_id"], x["message_id"]) for x in rows] == [
+        ("left", "dev-aaaa", 0), ("left", "dev-aaaa", 1), ("hr", "dev-bbbb", 2)]
+    first = rows[0]
+    assert first["samples"] == 100 and first["bytes_gzip"] < first["bytes_raw"]
+    assert first["last_sample_ns"] - first["first_sample_ns"] == 99 * 10**7
+    stored = Path(first["path"])
+    assert stored.name == "000000.json.gz" and stored.parts[-3:-1] == ("dev-aaaa", "sess-1")
+    assert _json.loads(gzip.decompress(stored.read_bytes()))["messageId"] == 0
+
+
+def test_ingest_resend_keeps_both_and_rejects_non_json(client, monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "phone_keys", "right:key-right")
+    h = {"Authorization": "key-right"}
+    assert client.post("/ingest", json=_batch(msg=5, device="dev-cccc"), headers=h).status_code == 200
+    assert client.post("/ingest", json=_batch(msg=5, device="dev-cccc"), headers=h).status_code == 200
+    db = MongoClient(os.environ.get("MONGO_URL", "mongodb://127.0.0.1:27017"))["runpod_test"]
+    paths = [x["path"] for x in db.ingest_batches.find({"device_id": "dev-cccc"})]
+    assert len(paths) == 2 and len(set(paths)) == 2
+    assert client.post("/ingest", content=b"not json", headers=h).status_code == 400
+    test_batch = _batch(msg=0, device="dev-cccc", session="sess-t", n=1, name="test")
+    assert client.post("/ingest", json=test_batch, headers=h).status_code == 200
+    assert db.ingest_batches.find_one({"session_id": "sess-t"})["test"] is True
+
+
+def test_api_key_guard(client, monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "api_key", "secret-api")
+    assert client.get("/api/runs").status_code == 401
+    assert client.get("/api/runs", headers={"X-Api-Key": "wrong"}).status_code == 401
+    assert client.get("/api/runs", headers={"X-Api-Key": "secret-api"}).status_code == 200
+    assert client.get("/").status_code == 200                      # health check stays open
+    monkeypatch.setattr(settings, "phone_keys", "hr:key-hr")         # ingest keeps its own key
+    r = client.post("/ingest", json=_batch(msg=9, device="dev-g"), headers={"Authorization": "key-hr"})
+    assert r.status_code == 200
