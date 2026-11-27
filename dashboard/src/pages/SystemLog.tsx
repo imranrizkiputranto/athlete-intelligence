@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import { SectionHeader, Stat } from "../components/ui";
 import { fmtBytes, fmtDay, fmtDuration, fmtPct, fmtSpeed, fmtTime } from "../format";
+import { ROLE_LABEL } from "../components/FilesPanel";
 import type { EvalSummary, RunTiming, UploadEvent } from "../types";
 
 // RQ5: does the system collect, transfer and store data reliably and automatically?
@@ -65,7 +66,7 @@ export default function SystemLog() {
               {(events ?? []).map((e) => (
                 <tr key={e.id}>
                   <td className="mono">{fmtDay(e.received_at)} {fmtTime(e.received_at)}</td>
-                  <td className="mono">{e.kind === "pod" ? e.pod_id : "heart rate"}</td>
+                  <td className="mono">{e.kind === "pod" ? e.pod_id : e.kind === "phone" && e.role ? ROLE_LABEL[e.role] : "heart rate"}</td>
                   <td className="mono">{e.run_id ? <Link to={`/runs/${e.run_id}`}>{e.file_name}</Link> : e.file_name}</td>
                   <td className="mono r">{e.bytes_received ? fmtBytes(e.bytes_received) : "–"}</td>
                   <td className="mono r">{e.duration_ms != null ? `${e.duration_ms} ms` : "–"}</td>

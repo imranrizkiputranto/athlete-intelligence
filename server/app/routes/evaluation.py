@@ -37,6 +37,8 @@ RQ3_COLUMNS = [
     ("cadence_late_vs_early_pct", "cadence_spm.late_vs_early.both", "%"),
     ("matched_by", "segmentation.windows.matched_by", ""),
     ("movement_source", "movement", ""),
+    ("pipeline_version", "provenance.pipeline_version", ""),
+    ("git_commit", "provenance.git_commit", ""),
 ]
 
 
@@ -83,7 +85,10 @@ async def rq3_runs() -> list[dict]:
         row = {"run_id": run["_id"], "analysis_source": a["_source"]}
         for col, key, _ in RQ3_COLUMNS:
             if key == "movement":
-                row[col] = "foot pods" if (a.get("stages") or {}).get("gait") == "done" else "phone"
+                srcs = {x.get("source") for x in a.get("sources", []) if isinstance(x, dict)}
+                gait = (a.get("stages") or {}).get("gait") == "done"
+                row[col] = ("foot phones" if gait and "phone_pod" in srcs else "foot pods" if gait
+                            else "phone")  # same rule as analysis/runpod/compare.py
             elif key in metrics:
                 m = metrics[key]
                 row[col] = m.get("value") if m.get("status") in ("ok", "caveat") else None

@@ -73,10 +73,16 @@ export interface PodFile {
   header: { version?: number; start_unix?: number; firmware?: string };
 }
 
+/** Phone roles in a three-phone run (server/app/roles.py). Files from before 26 Nov have no role: HR phone. */
+export type PhoneRole = "left" | "right" | "hr";
+
 export interface HrFile {
   id: string;
+  role?: PhoneRole;
+  mount?: "foot" | "shin" | null;
   original_name: string;
   bytes: number;
+  crc32?: string;
   uploaded_at: string;
 }
 
@@ -231,7 +237,8 @@ export interface EvalSummary {
 
 export interface UploadEvent {
   id: string;
-  kind: "pod" | "hr";
+  kind: "pod" | "hr" | "phone";
+  role?: PhoneRole;
   received_at: string;
   pod_id?: string;
   file_name: string;

@@ -367,3 +367,10 @@ mark.num-bad { background: transparent; color: var(--bad); border-bottom: 2px da
 .exports .list-row:hover { background: var(--surface-2); }
 .exports .list-row svg { width: 18px; height: 18px; color: var(--ink-subtle); }
 .exports .list-row:hover svg { color: var(--accent); }
+
+/* Data tab: three phone slots (manual upload fallback) */
+.slots { display: grid; gap: var(--s-16); grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.slot { display: grid; gap: var(--s-12); align-content: start; }
+.slot--filled { border-color: var(--line-strong); }
+.btn.is-disabled { opacity: 0.6; }
+@media (max-width: 860px) { .slots { grid-template-columns: 1fr; } }

@@ -244,3 +244,111 @@ def test_short_upload_is_incomplete_not_rejected(client):
     assert s["incomplete"] >= 1 and s["accepted"] + s["incomplete"] + s["rejected"] == s["attempts"]
     # the full file at the next sync is saved normally
     assert put(client, "pod1", "RUN0007.BIN", body, "key-one").json()["ok"] is True
+
+
+def test_roles_map_to_pipeline_inputs():
+    from app.roles import pipeline_inputs
+    files = [{"path": "/x/hr.zip", "role": "hr"}, {"path": "/x/r.zip", "role": "right"},
+             {"path": "/x/l.zip", "role": "left"}, {"path": "/x/old.zip"}]
+    pods, hr = pipeline_inputs(files)
+    assert [(p["foot"], p["pod_id"], p["forward_axis"]) for p in pods] == [("L", "phoneL", "+y"), ("R", "phoneR", "+y")]
+    assert pods[0]["position"] == "left foot (phone in armband)"
+    assert [h["path"] for h in hr] == ["/x/hr.zip", "/x/old.zip"]   # no role = HR phone (before 26 Nov)
+
+
+def test_three_slot_upload_and_replace(client):
+    run_id = client.post("/api/runs").json()["run_id"]
+    up = lambda role, name, body=b"PK\x03\x04 fake": client.post(f"/api/runs/{run_id}/phones/{role}",
+                                                               files={"file": (name, body)})
+    assert up("left", "Left.zip").json()["role"] == "left"
+    assert up("right", "Right.zip").status_code == 200
+    assert up("hr", "HRM.zip").status_code == 200
+    assert up("left", "left.csv").status_code == 400          # foot slots take export zips only
+    assert up("knee", "x.zip").status_code == 404
+    again = up("left", "Left2.zip").json()                     # replaces the left slot
+    assert len(again["replaced"]) == 1
+    files = client.get(f"/api/runs/{run_id}").json()["hr_files"]
+    assert sorted((f["role"], f["original_name"]) for f in files) == [("hr", "HRM.zip"), ("left", "Left2.zip"),
+                                                                      ("right", "Right.zip")]
+
+
+def test_analyse_sends_foot_phones_as_pod_files(monkeypatch):
+    import json as _json
+    import sys
+    import types
+    from app import pipeline
+    from app.config import settings
+    seen = {}
+
+    def fake_analyse_run(**kw):
+        seen.update(kw)
+        return _json.loads(pipeline.FIXTURE.read_text())
+
+    pkg, mod = types.ModuleType("runpod"), types.ModuleType("runpod.pipeline")
+    mod.analyse_run = fake_analyse_run
+    monkeypatch.setitem(sys.modules, "runpod", pkg)
+    monkeypatch.setitem(sys.modules, "runpod.pipeline", mod)
+    monkeypatch.setattr(settings, "pipeline_mode", "runpod")
+    run = {"_id": "run_x", "run_notes": {"session_type": "foot run"}}
+    files = [{"path": "/d/L.zip", "role": "left"}, {"path": "/d/R.zip", "role": "right"},
+             {"path": "/d/H.zip", "role": "hr"}]
+    _, source = pipeline.analyse(run, [], files)
+    assert source == "runpod"
+    assert [(p["foot"], p["path"]) for p in seen["pod_files"]] == [("L", "/d/L.zip"), ("R", "/d/R.zip")]
+    assert seen["hr_files"] == [{"path": "/d/H.zip"}] and seen["run_id"] == "run_x"
+
+
+def test_stale_analysis_is_dropped(client, monkeypatch):
+    """An analysis whose inputs changed while it ran (another slot uploaded) is not stored."""
+    from app import services
+    db = MongoClient(os.environ.get("MONGO_URL", "mongodb://127.0.0.1:27017"))["runpod_test"]
+    run_id = client.post("/api/runs").json()["run_id"]
+    real = services.pipeline.analyse
+    calls = []
+
+    def analyse_then_second_upload(run, pods, hrs):
+        calls.append(len(hrs))
+        if len(calls) == 1:  # a second phone lands while the first analysis runs
+            db.hr_files.insert_one({"_id": "hr_late", "run_id": run_id, "role": "right", "path": "/x/R.zip",
+                                    "original_name": "R.zip", "bytes": 1})
+        return real(run, pods, hrs)
+
+    monkeypatch.setattr(services.pipeline, "analyse", analyse_then_second_upload)
+    client.post(f"/api/runs/{run_id}/phones/left", files={"file": ("L.zip", b"PK fake")})
+    assert calls == [1]
+    assert client.get(f"/api/runs/{run_id}").json()["run"].get("analysis_id") is None   # dropped
+    client.post(f"/api/runs/{run_id}/process")
+    assert calls == [1, 2]
+    doc = client.get(f"/api/runs/{run_id}").json()
+    assert doc["run"]["status"] == "processed" and len(doc["analysis"]["inputs"]["hr_files"]) == 2
+
+
+def test_shin_mount_changes_position(client):
+    from app.roles import pipeline_inputs
+    pods, _ = pipeline_inputs([{"path": "/x/l.zip", "role": "left", "mount": "shin"}])
+    assert pods[0]["position"] == "left front shin (phone pointing down)"
+    run_id = client.post("/api/runs").json()["run_id"]
+    fid = client.post(f"/api/runs/{run_id}/phones/right?mount=shin", files={"file": ("R.zip", b"PK fake")}).json()["file_id"]
+    assert client.get(f"/api/runs/{run_id}").json()["hr_files"][0]["mount"] == "shin"
+    assert client.patch(f"/api/files/{fid}/mount", json={"mount": "foot"}).json()["mount"] == "foot"
+    assert client.patch(f"/api/files/{fid}/mount", json={"mount": "knee"}).status_code == 422
+
+
+def test_notes_and_rpe_queue_an_analysis_when_files_exist(client):
+    """Saving RPE or notes before the first analysis finished must still lead to a fresh one."""
+    db = MongoClient(os.environ.get("MONGO_URL", "mongodb://127.0.0.1:27017"))["runpod_test"]
+    run_id = client.post("/api/runs").json()["run_id"]
+    db.hr_files.insert_one({"_id": "hr_q1", "run_id": run_id, "role": "hr", "path": "/x/H.zip",
+                            "original_name": "H.zip", "bytes": 1})
+    client.put(f"/api/runs/{run_id}/rpe", json={"rpe": 5, "duration_min": 20})
+    assert client.get(f"/api/runs/{run_id}").json()["run"]["status"] == "processed"
+
+
+def test_moving_a_foot_phone_keeps_one_per_slot(client):
+    a = client.post("/api/runs").json()["run_id"]
+    b = client.post("/api/runs").json()["run_id"]
+    client.post(f"/api/runs/{a}/phones/left", files={"file": ("L_a.zip", b"PK fake")})
+    fid = client.post(f"/api/runs/{b}/phones/left", files={"file": ("L_b.zip", b"PK fake")}).json()["file_id"]
+    client.patch(f"/api/files/{fid}", json={"run_id": a})
+    lefts = [f for f in client.get(f"/api/runs/{a}").json()["hr_files"] if f["role"] == "left"]
+    assert [f["original_name"] for f in lefts] == ["L_b.zip"]

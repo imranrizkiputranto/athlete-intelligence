@@ -1,11 +1,25 @@
 # Report notes: app (server, storage, dashboard, LLM explanations)
 
-*17 Nov 2026. Read with the full files listed in section 7; this summary is an index, not a substitute. Every number below names the file or database collection it comes from.*
+## What's new for the report
+
+- 27 Nov · CTI-7 · Run notes and RPE entered (RPE 3, 4, 3, 7; loads 13, 124, 32, 197 AU); all four November runs now give metrics identical to Pipeline 0.6.1 (Test 20, Foot 37, Shin 13, 24 Nov 37 of 37), 24 Nov matched by speed (contact time L +4.1%, R +0.5%, HR +3 bpm, drift 0.06 bpm/min) · see section 4
+- 26 Nov · CTI-7 · Three-phone runs on the dashboard: each Sensor Logger export stored with a role (left, right, HR; `server/app/roles.py`), foot zips sent to the Pipeline as feet; 22 Nov Foot, Test and Shin runs give metrics and findings identical to Pipeline 0.6.1 (Foot Run contact time L 356.3 ms, R 333.7 ms; late vs early +1.1%, +0.8%; HR drift 0.19 bpm/min); · see sections 1, 2, 3, 4
+- 26 Nov · CTI-7 · Overlapping analyses: a result whose inputs changed while it ran is dropped (8 dropped while importing the four runs) · see sections 3, 4
+- 26 Nov · CTI-7 · RQ3 table now carries `pipeline_version` and `git_commit` and labels foot-phone runs "foot phones", matching the Pipeline's `runpod compare` · see section 4
+- 26 Nov · CTI-6 · Sensor Logger HTTP Push home test (one iPhone, Wi-Fi, 16 s): one JSON batch every 1.009 s, 0 of 16 batches missing, 99.4 samples/s per motion stream, 7.1 MB/min raw (all eight motion streams); about 2.35 MB/min per foot phone with only the three streams the Pipeline reads (estimate); locked screen keeps pushing; commit `da5cfdf` · see sections 2, 4
+- 26 Nov · CTI-29 (cleanup) · Byline, the 14 Nov "AI use" decision row and section 9 removed from this file; AI-use notes now live outside the repo · see section 3
+
+*17 Nov 2026, status box and marked items updated 26 Nov. Read with the full files listed in section 7; this summary is an index, not a substitute. Every number below names the file or database collection it comes from.*
 
 ## 1. Scope and status
 
-> [!warning] Status update by the main thread (25 Nov): behind the three-phone design
-> Since 23 Nov the sensors are two iPhone 16 Pro on the feet plus an iPhone 13 recording the COROS strap; pods are future work, so the pod upload API is no longer on the main path. Gap: `server/app/pipeline.py` passes every Sensor Logger export to `analyse_run` as `hr_files`, so foot-phone runs get no contact time or asymmetry, although `analyse_run` (Pipeline 0.6.1) accepts foot-phone zips as `pod_files`. No November run is in MongoDB. Next (App thread): foot-phone upload and import of the 22 and 24 Nov runs; then the next-session recommendation card (Pipeline flags plus LLM, in scope since 25 Nov). The rest of this file is the App thread's 17 Nov text.
+> [!important] Status update (App, 26 Nov): three-phone design, manual fallback built (CTI-7)
+> Since 23 Nov the sensors are three phones: two iPhone 16 Pro on the feet (armbands laced in, Sensor Logger about 100 Hz) and an iPhone 13 in the right thigh pocket recording the COROS strap. Pods are future work, so the pod upload API (`upload.md`) is off the main path.
+> - **Built (26 Nov, not committed):** each Sensor Logger export is stored with a role, `left`, `right` or `hr` (`server/app/roles.py`). The run page's Data tab has three slots (Left foot, Right foot, HR phone; `POST /api/runs/{id}/phones/{role}`). `analyse()` passes the foot zips to `analyse_run` as `pod_files` (foot `L`/`R`, `forward_axis` `+y`, position "left foot (phone in armband)") and the HR zip as `hr_files`. Foot phones can be marked as worn on the shin (gait then skipped, as the Pipeline intends). Overlapping analyses (three uploads in a row) are handled: a result whose inputs changed while it ran is dropped. Display text for the 0.5 to 0.6 caveats. Server tests 28 of 28 (27 Nov, after review fixes).
+> - **Imported (26 Nov):** 22 Nov Foot, Test and Shin runs and the 24 Nov run, through the API from zips of the raw folders (raw data read only). Foot, Test and Shin give metrics and findings identical to the Pipeline's saved 0.6.1 outputs (Foot Run: contact time L 356.3 ms, R 333.7 ms; late vs early L +1.1%, R +0.8%; HR drift 0.19 bpm/min). 24 Nov matches once its run notes carry the speed schedule (checked in memory). Run notes and RPE: Imran enters them on each run's Effort tab.
+> - **Next (decided 25 Nov):** streaming route, Sensor Logger HTTP Push to the server on Railway (CTI-14, CTI-18); recommendation card (CTI-13, CTI-15). Payload format from the home test (26 Nov) is in `docs/worklog.md`.
+>
+> Sections below are the 17 Nov text unless marked.
 
 - **Owns:** the server (`server/`), storage, the pod upload API and its contract (`docs/contracts/upload.md`), the dashboard (`dashboard/`), the LLM explanations (RQ4), and the evaluation logging and exports (RQ3 to RQ5). The Pipeline (`analysis/`) is the Pipeline thread's; the server only calls it.
 - **Status (17 Nov):** everything below runs locally on Imran's laptop. Both phone runs (22 and 27 Oct, Sensor Logger) have been imported through the API and analysed by the real Pipeline (0.4.1). **No pod has uploaded to the server yet** (waiting on assembled pods); the upload path is tested with synthetic pod files and a simulated dropped connection only.
@@ -37,6 +51,8 @@
 2. Files whose header start times are within ±600 s join the same run (`server/app/services.py`, `group_window_s` in `config.py`).
 3. Phone sessions: the runner creates a run on the dashboard, enters run notes and RPE, and uploads the Sensor Logger export zip (up to 200 MB).
 4. A background task calls `runpod.pipeline.analyse_run(pod_files, hr_files, run_notes, run_id, label)` (`server/app/pipeline.py`) and stores the returned analysis JSON. The server rejects contract versions other than `analysis-output v0.1`.
+3b. Streaming (decided 25 Nov, not built yet; CTI-14, CTI-18): each phone's Sensor Logger HTTP Push sends JSON batches every 1 s over mobile data to the server on Railway; the server groups the three phones into one run and processes it on session end. Local recording on each phone stays on as backup and as the reference for stream loss (RQ5). Payload format: section 4, "HTTP Push home test".
+3a. Three-phone runs (since 26 Nov): one export per phone into the Left foot, Right foot and HR phone slots; the server maps each role to a Pipeline input (`server/app/roles.py`).
 5. The dashboard reads `/api/...` (Vite proxies to port 8080) and draws findings, early vs late comparisons, charts and caveats from the contract fields.
 6. On request, the Ask tab sends one fixed question plus the analysis's `llm_input` to OpenRouter; the reply is stored with its number check.
 
@@ -71,6 +87,10 @@ Raw 500 Hz samples never go into MongoDB (decision A3: no time-series collection
 | 14 Nov | Real Pipeline in the server (`PIPELINE_MODE=runpod`); only `llm_input` to the LLM (prompt `explain-v0.3`: refine the Pipeline's findings, add or round no numbers, add no causes); run notes and RPE entered on the dashboard and passed to `analyse_run`; zips up to 200 MB | Contract sections 5 and 9; keeps the LLM a thin, checkable layer and sends a third party the least data | Sending the whole analysis JSON | A8 |
 | 14 Nov | Evaluation tables and CSV exports served by the App; RQ3 columns equal the Pipeline's `runpod compare`; "upload to result" is the first result after the last upload and is not changed by re-analysis | One source for the report's tables; App and Pipeline summaries cannot drift apart | | A9 |
 | 15 Nov | Cut-short uploads logged as `incomplete` (422), not as server errors; success rate still counts every attempt | `pod_logger` v0.2 lets a button press end a sync; the server cannot tell that from a dropped link, the pod's `SYNCLOG.CSV` can | | `upload.md` v0.2 change log; worklog 15 Nov |
+| 25 Nov | Sensor Logger HTTP Push over mobile data is the main data route, to the server hosted on Railway (Trial, then Hobby); manual export upload becomes the fallback | Guide p.1: the system must acquire, communicate, store and analyse "automatically"; the gym has no Wi-Fi | Cloudflare Worker plus R2 for ingest only; Render free (sleeps after 15 min); Google Cloud Run (stateless) | Project log Decisions, 25 Nov (main thread) |
+| 26 Nov | One role per phone export (left, right, HR), mapped to Pipeline inputs in one module, shared by the manual upload and the coming device registry | Three phones since 23 Nov; foot phones must reach the Pipeline as `pod_files` with foot and forward axis | Guessing the role from file contents | `server/app/roles.py`; worklog 26 Nov (CTI-7) |
+| 26 Nov | Foot phones can be marked as worn on the shin; the Pipeline then skips gait | The Falbriard foot method does not apply to the shin (Pipeline worklog, 22 Nov) | Hiding shin runs | Worklog 26 Nov (CTI-7) |
+| 26 Nov | An analysis is stored only if the run's inputs (files, roles, notes, RPE) did not change while it ran | Three slot uploads in a row start overlapping analyses; a partial one could finish last | Queueing one analysis at a time | `server/app/services.py`; worklog 26 Nov (CTI-7) |
 
 ## 4. Numbers
 
@@ -98,6 +118,29 @@ All from local runs on one laptop. **No Wi-Fi transfer from a pod has happened y
 
 **Caveats for the report:** calls 1 to 3 were on an **invented** sample analysis (`server/fixtures/example-analysis.json`), not real data, and used older prompts that sent the whole analysis without series. Only call 4 is on real data under the current design. The checker shows numbers were *found* in the data sent, not that the sentences using them are correct; meaning and usefulness still need Imran's review and rating. The worklog (13 Nov, "Dashboard redesign") also mentions a `late_change` answer of about 55 s seen during a browser check; it is not among the five stored rows, so do not cite it.
 
+**HTTP Push home test (CTI-6; Imran, 26 Nov, 22:36; one iPhone, Wi-Fi to the laptop, 1 s batches, about 16 s of recording; receiver `tools/push_receiver.py`):**
+
+| Quantity | Value | Source |
+| :--- | :--- | :--- |
+| Payload | One JSON object per POST: `messageId` (from 0 per recording), `sessionId`, `deviceId`, `payload` = list of `{name, time, values}`; `time` in ns since the Unix epoch; no gzip, no auth header sent | Saved batches `data/raw/push-test/2026-11-26/223351/` (git-ignored); worklog 26 Nov (CTI-6) |
+| Batch interval | median 1.009 s (0.917 to 1.065 s); 16 batches, `messageId` 0 to 15, none missing, no gaps over 2 s | same |
+| Sample rate | 99.4 samples/s per motion stream; median spacing 10.06 ms, max 12.5 ms; no duplicate or out-of-order timestamps | same |
+| Data volume | 7.1 MB/min raw with all eight motion streams; 1.9 MB/min if the server gzips | same; `--summarise` output |
+| With only the streams the Pipeline reads | foot phone (accelerometer, gravity, gyroscope) 2.35 MB/min; HR phone motion (accelerometer, gravity) 1.56 MB/min (estimate: saved batches re-filtered) | worklog 26 Nov; `analysis/runpod/readers/sensorlogger.py`, `sync.py` |
+| Locked screen | Push continues (Imran) | worklog 26 Nov |
+| Not yet measured | Three phones with HR strap; loss against the local recording; mobile data; Railway | CTI-12, CTI-14 |
+
+**Three-phone imports (26 Nov, local laptop; three analyses overlapped per run, so processing times are upper bounds):**
+
+| Run | Three zips | Processing | Upload to result | Result vs Pipeline 0.6.1 | Source |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 22 Nov Foot Run | 148.0 MB | 42.2 s | 42.2 s | 37 of 37 metrics and all findings identical | `runs`, `hr_files`; `data/processed/runs/2026-11-22_2014_foot-run/` |
+| 22 Nov Test Run | 23.9 MB | 29.9 s | 29.9 s | 20 of 20 identical | same |
+| 22 Nov Shin Run (marked shin) | 55.5 MB | 11.8 s | 29.5 s | 13 of 13 identical | same |
+| 24 Nov run | 137.7 MB | 28.5 s | 28.6 s | 37 of 37 identical once the speed schedule was entered (27 Nov); one finding names the block "part 1" (no label) | same |
+
+Run notes and RPE (Imran, 27 Nov): RPE 3, 4, 3 and 7; session load 13, 124, 32 and 197 AU (Test, Foot, Shin, 24 Nov). Source: MongoDB `runs.rpe`, analysis `run.session_load_au`.
+
 ## 5. Figures available or worth making
 
 None are saved yet. Worth capturing from `http://localhost:5173` in both themes:
@@ -112,6 +155,8 @@ None are saved yet. Worth capturing from `http://localhost:5173` in both themes:
 - Report tables can be generated straight from the CSVs: `/api/eval/tables/{rq3_runs,rq4_models,rq4_explanations,rq5_uploads,rq5_runs}.csv`.
 
 ## 6. Open items (leave as placeholders in the report)
+
+- (26 Nov) Run notes and RPE for the four November runs (Imran, Effort tab); streaming ingest on Railway (CTI-14, CTI-18); recommendation card (CTI-13, CTI-15).
 
 - **Waiting for pod data:** first real pod upload over Wi-Fi (transfer time, throughput, success rate, RSSI and battery headers); contact time and asymmetry on the dashboard; RQ3 with more than one plotted run; cross-check of the server log against the pod's `SYNCLOG.CSV`.
 - **Firmware thread to confirm:** whether the pod's 30 s HTTP timeout applies per socket operation or to the whole upload (`upload.md` open question 5).
@@ -133,6 +178,7 @@ None are saved yet. Worth capturing from `http://localhost:5173` in both themes:
 | `running-pod/server/app/db.py` | MongoDB connection, collections and indexes |
 | `running-pod/server/app/podfile.py` | Pod file header parser (v1 to v3) |
 | `running-pod/server/app/services.py` | Run grouping, background processing, RQ5 timings |
+| `running-pod/server/app/roles.py` | (26 Nov) Phone roles (left, right, HR) and how each becomes a Pipeline input; foot or shin placement |
 | `running-pod/server/app/pipeline.py` | Adapter to `analyse_run`, run notes, contract check, fixture mode |
 | `running-pod/server/app/llm.py` | System prompt (`explain-v0.3`), preset questions, `llm_input`-only view, number checker, OpenRouter call |
 | `running-pod/server/app/routes/upload.py` | Pod upload endpoint and RQ5 event logging |

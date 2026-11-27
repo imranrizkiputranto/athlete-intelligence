@@ -3,7 +3,9 @@
 PIPELINE_MODE=runpod (default): calls
     runpod.pipeline.analyse_run(pod_files=[{path, pod_id, foot, position}], hr_files=[{path}],
                                 run_notes={...}, run_id=..., label=...)
-hr_files may be the stored Sensor Logger export zip; the Pipeline unpacks it.
+Phone exports (the `hr_files` collection) carry a role (app/roles.py): left and right foot
+phones go in pod_files with foot and forward_axis, the HR phone in hr_files. Zips are unpacked
+by the Pipeline.
 
 PIPELINE_MODE=fixture: returns server/fixtures/example-analysis.json, an invented,
 contract-shaped example used by the tests (no real data).
@@ -17,6 +19,7 @@ import sys
 from pathlib import Path
 
 from .config import REPO_ROOT, SERVER_DIR, settings
+from .roles import pipeline_inputs
 
 FIXTURE = SERVER_DIR / "fixtures" / "example-analysis.json"
 KNOWN_CONTRACTS = {"analysis-output v0.1"}  # contract section 8: reject versions we do not know
@@ -66,7 +69,8 @@ def analyse(run: dict, pod_files: list[dict], hr_files: list[dict]) -> tuple[dic
             foot = pod_foot(f)
             pods.append({"path": str(Path(f["path"])), "pod_id": f["pod_id"], "foot": foot,
                          "position": f"{FOOT_NAMES[foot]} shoe, lace area" if foot else "shoe, side unknown"})
-        result = analyse_run(pod_files=pods, hr_files=[{"path": str(Path(f["path"]))} for f in hr_files],
+        foot_phones, hr = pipeline_inputs(hr_files)
+        result = analyse_run(pod_files=pods + foot_phones, hr_files=hr,
                              run_notes=notes, run_id=run["_id"], label=notes.get("session_type") or "run")
         check_contract(result)
         return result, "runpod"

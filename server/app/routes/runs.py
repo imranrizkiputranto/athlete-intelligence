@@ -12,11 +12,18 @@ from pydantic import BaseModel, Field
 from ..config import settings
 from ..db import get_db, new_id, now, out
 from ..pipeline import KNOWN_CONTRACTS
+from ..roles import ROLES
 from ..services import new_run, process_run
 
 router = APIRouter()
 
 SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]")
+
+
+async def _has_files(run_id: str) -> bool:
+    db = get_db()
+    return bool(await db.pod_files.find_one({"run_id": run_id}, {"_id": 1})
+                or await db.hr_files.find_one({"run_id": run_id}, {"_id": 1}))
 
 
 async def _run_or_404(run_id: str) -> dict:
@@ -116,7 +123,9 @@ async def set_rpe(run_id: str, body: RpeIn, background: BackgroundTasks):
     rpe["session_load"] = round(body.rpe * body.duration_min, 1) if body.duration_min else None
     rpe["entered_at"] = now()
     await get_db().runs.update_one({"_id": run_id}, {"$set": {"rpe": rpe}})
-    if run.get("analysis_id"):  # the Pipeline puts RPE and session load in the analysis
+    # The Pipeline puts RPE and session load in the analysis. Queue a run whenever there are
+    # files: an analysis already in progress is dropped because its inputs changed (services.py).
+    if run.get("analysis_id") or await _has_files(run_id):
         background.add_task(process_run, run_id)
     return rpe
 
@@ -146,19 +155,53 @@ async def set_notes(run_id: str, body: RunNotesIn, background: BackgroundTasks):
         if step["to_min"] <= step["from_min"]:
             raise HTTPException(422, "each speed step needs to_min after from_min")
     await get_db().runs.update_one({"_id": run_id}, {"$set": {"run_notes": notes, "run_notes_at": now()}})
-    if run.get("analysis_id") or run.get("status") in ("received", "failed"):
+    if run.get("analysis_id") or await _has_files(run_id):
         background.add_task(process_run, run_id)
     return notes
 
 
 @router.post("/runs/{run_id}/hr")
 async def upload_hr(run_id: str, file: UploadFile, background: BackgroundTasks):
-    """Heart-rate export (Sensor Logger CSV or zip) attached to a run."""
+    """Heart-rate phone export (Sensor Logger CSV or zip): the HR slot, kept for older clients."""
+    return await _store_export(run_id, file, "hr", background)
+
+
+@router.post("/runs/{run_id}/phones/{role}")
+async def upload_phone(run_id: str, role: str, file: UploadFile, background: BackgroundTasks,
+                       mount: Literal["foot", "shin"] = "foot"):
+    """Three-slot upload: a Sensor Logger export for the left foot, right foot or HR phone.
+    A new file for a filled slot replaces the old one (the old file stays on disk, detached).
+    `mount` (foot phones only): where the phone was worn; gait is computed on the foot only."""
+    if role not in ROLES:
+        raise HTTPException(404, f"role must be one of {', '.join(ROLES)}")
+    return await _store_export(run_id, file, role, background, mount if role != "hr" else None)
+
+
+class MountIn(BaseModel):
+    mount: Literal["foot", "shin"]
+
+
+@router.patch("/files/{file_id}/mount")
+async def set_mount(file_id: str, body: MountIn, background: BackgroundTasks):
+    """Correct where a foot-slot phone was worn; the run is re-analysed."""
+    db = get_db()
+    f = await db.hr_files.find_one({"_id": file_id})
+    if f is None or (f.get("role") or "hr") == "hr":
+        raise HTTPException(404, "no foot-phone file with this id")
+    await db.hr_files.update_one({"_id": file_id}, {"$set": {"mount": body.mount}})
+    if f.get("run_id"):
+        background.add_task(process_run, f["run_id"])
+    return {"ok": True, "mount": body.mount}
+
+
+async def _store_export(run_id: str, file: UploadFile, role: str, background: BackgroundTasks,
+                        mount: str | None = None) -> dict:
     db = get_db()
     await _run_or_404(run_id)
-    name = SAFE_NAME.sub("_", file.filename or "hr.csv")[:120]
-    if not name.lower().endswith((".csv", ".zip")):
-        raise HTTPException(400, "expected a .csv or .zip export")
+    name = SAFE_NAME.sub("_", file.filename or "export.zip")[:120]
+    allowed = (".csv", ".zip") if role == "hr" else (".zip",)
+    if not name.lower().endswith(allowed):
+        raise HTTPException(400, "expected a Sensor Logger export zip" + (" or HR .csv" if role == "hr" else ""))
     dest = settings.data_dir / "raw" / "hr" / run_id
     dest.mkdir(parents=True, exist_ok=True)
     final = dest / name
@@ -177,17 +220,26 @@ async def upload_hr(run_id: str, file: UploadFile, background: BackgroundTasks):
             f.write(chunk)
     secs = time.perf_counter() - t0
 
+    # One file per slot: detach the previous one (older files without a role count as "hr").
+    slot = {"run_id": run_id, "role": role} if role != "hr" else \
+        {"run_id": run_id, "$or": [{"role": "hr"}, {"role": {"$exists": False}}]}
+    replaced = [d["_id"] async for d in db.hr_files.find(slot, {"_id": 1})]
+    if replaced:
+        await db.hr_files.update_many({"_id": {"$in": replaced}},
+                                      {"$set": {"run_id": None, "replaced_at": now(), "replaced_from_run": run_id}})
+
     file_id = new_id("hr")
-    await db.hr_files.insert_one({"_id": file_id, "run_id": run_id, "original_name": file.filename,
+    await db.hr_files.insert_one({"_id": file_id, "run_id": run_id, "role": role, "mount": mount,
+                                  "original_name": file.filename,
                                   "stored_name": final.name, "path": str(final), "bytes": got,
                                   "crc32": f"{crc & 0xFFFFFFFF:08x}", "uploaded_at": now()})
-    await db.upload_events.insert_one({"_id": new_id("upl"), "kind": "hr", "received_at": now(), "finished_at": now(),
-                                       "file_name": name, "run_id": run_id, "file_id": file_id,
-                                       "bytes_received": got, "duration_ms": round(secs * 1000, 1),
-                                       "status_code": 200, "result": "saved"})
+    await db.upload_events.insert_one({"_id": new_id("upl"), "kind": "phone", "role": role, "received_at": now(),
+                                       "finished_at": now(), "file_name": name, "run_id": run_id,
+                                       "file_id": file_id, "bytes_received": got,
+                                       "duration_ms": round(secs * 1000, 1), "status_code": 200, "result": "saved"})
     await db.runs.update_one({"_id": run_id}, {"$set": {"last_upload_at": now(), "status": "received"}})
     background.add_task(process_run, run_id)
-    return {"ok": True, "file_id": file_id, "bytes": got}
+    return {"ok": True, "file_id": file_id, "role": role, "bytes": got, "replaced": replaced}
 
 
 class MoveIn(BaseModel):
@@ -204,6 +256,11 @@ async def move_file(file_id: str, body: MoveIn, background: BackgroundTasks):
         raise HTTPException(404, "file not found")
     target = await new_run() if body.run_id == "new" else (await _run_or_404(body.run_id))["_id"]
     old = f.get("run_id")
+    if coll.name == "hr_files" and target != old:   # one phone per role: the target's file for this slot is detached
+        role = f.get("role") or "hr"
+        slot = {"run_id": target, "role": role} if role != "hr" else \
+            {"run_id": target, "$or": [{"role": "hr"}, {"role": {"$exists": False}}]}
+        await db.hr_files.update_many(slot, {"$set": {"run_id": None, "replaced_at": now(), "replaced_from_run": target}})
     await coll.update_one({"_id": file_id}, {"$set": {"run_id": target}})
     for rid in {old, target} - {None}:
         pods = await db.pod_files.distinct("pod_id", {"run_id": rid, "kind": "run"})

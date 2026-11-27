@@ -1,5 +1,5 @@
 // Typed calls to the FastAPI server. In development Vite proxies /api to :8080.
-import type { EvalSummary, Rq3Row, Rq4ModelRow, Rq5RunRow, Explanation, Question, Rpe, Run, RunDetail, RunNotes, RunTiming, UploadEvent } from "./types";
+import type { PhoneRole, EvalSummary, Rq3Row, Rq4ModelRow, Rq5RunRow, Explanation, Question, Rpe, Run, RunDetail, RunNotes, RunTiming, UploadEvent } from "./types";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
@@ -36,6 +36,13 @@ export const api = {
     form.append("file", file);
     return request<{ ok: boolean }>(`/api/runs/${id}/hr`, { method: "POST", body: form });
   },
+  uploadPhone: (id: string, role: PhoneRole, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<{ ok: boolean; replaced: string[] }>(`/api/runs/${id}/phones/${role}`, { method: "POST", body: form });
+  },
+  setMount: (fileId: string, mount: "foot" | "shin") =>
+    request<{ ok: boolean }>(`/api/files/${fileId}/mount`, json("PATCH", { mount })),
   moveFile: (fileId: string, runId: string) =>
     request<{ run_id: string }>(`/api/files/${fileId}`, json("PATCH", { run_id: runId })),
   reprocess: (id: string) => request<{ ok: boolean }>(`/api/runs/${id}/process`, { method: "POST" }),

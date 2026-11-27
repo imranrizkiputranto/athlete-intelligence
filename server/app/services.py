@@ -39,14 +39,27 @@ async def assign_run(start_unix: int) -> str:
     return await new_run(start_unix)
 
 
-async def process_run(run_id: str) -> None:
-    """Run the Pipeline on all of a run's files and store the analysis JSON."""
-    db = get_db()
+async def _inputs(db, run_id: str) -> tuple[dict | None, list[dict], list[dict], tuple]:
+    """The run, its files, and a signature of everything the Pipeline is given."""
     run = await db.runs.find_one({"_id": run_id})
-    if run is None:
-        return
     pod_files = await db.pod_files.find({"run_id": run_id}).to_list(None)
     hr_files = await db.hr_files.find({"run_id": run_id}).to_list(None)
+    sig = (tuple(sorted(f["_id"] for f in pod_files)),
+           tuple(sorted((f["_id"], f.get("role") or "hr", f.get("mount") or "") for f in hr_files)),
+           repr((run or {}).get("run_notes")), repr(((run or {}).get("rpe") or {}).get("rpe")))
+    return run, pod_files, hr_files, sig
+
+
+async def process_run(run_id: str) -> None:
+    """Run the Pipeline on all of a run's files and store the analysis JSON.
+
+    Every change to a run's inputs (an upload, notes, RPE, a moved file) queues its own
+    process_run, so several can overlap (three slot uploads in a row). A result whose inputs
+    are no longer the run's current inputs is dropped: the newer task will store its own."""
+    db = get_db()
+    run, pod_files, hr_files, sig = await _inputs(db, run_id)
+    if run is None:
+        return
     if not pod_files and not hr_files:
         await db.runs.update_one({"_id": run_id}, {"$set": {"status": "empty"}})
         return
@@ -58,10 +71,16 @@ async def process_run(run_id: str) -> None:
         analysis, source = await run_in_threadpool(pipeline.analyse, run, pod_files, hr_files)
     except Exception as e:  # keep the error on the run for the dashboard and RQ5
         log.exception("pipeline failed for %s", run_id)
+        if (await _inputs(db, run_id))[3] != sig:
+            log.info("dropped a failed analysis of %s: its inputs changed meanwhile", run_id)
+            return
         await db.runs.update_one({"_id": run_id}, {"$set": {"status": "failed", "error": f"{type(e).__name__}: {e}",
                                                              "processed_at": now()}})
         return
 
+    if (await _inputs(db, run_id))[3] != sig:
+        log.info("dropped an analysis of %s: its inputs changed while it ran", run_id)
+        return
     t1 = now()
     analysis_id = new_id("ana")
     await db.analyses.insert_one({

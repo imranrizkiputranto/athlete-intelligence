@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     pipeline_mode: str = "runpod"  # runpod | fixture (tests)
     # Foot per pod when the file header has none (format v2): pod-data-file.md, pod1 = right, pod2 = left
     pod_feet: str = "pod1:R,pod2:L"
+    # Foot phones (since 23 Nov): phone axis pointing to the toes (top edge = +y), see app/roles.py
+    foot_phone_forward_axis: str = "+y"
 
     openrouter_api_key: str = ""
     # openrouter/free routes each request to a randomly chosen free model; the

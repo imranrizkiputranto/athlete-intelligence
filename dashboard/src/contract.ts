@@ -34,6 +34,11 @@ export const CAVEAT_TEXT: Record<string, string> = {
   speed_from_run_notes: "Pace was matched using the treadmill speeds entered in the run notes (entered, not measured).",
   no_run_notes: "No speed schedule entered, so segments are running blocks between stops.",
   no_steady_segment: "No steady segment, so there is no early vs late comparison.",
+  ct_low_rate: "Contact time comes from a foot phone at about 100 Hz; the method was validated at 500 Hz on a sensor fixed to the shoe, so compare changes within this run only.",
+  sensor_moved: "A foot phone shifted on the foot by more than 10° during the run; the analysis follows it minute by minute, but contact-time changes of a few percent may partly reflect it.",
+  marker_transferred: "One phone missed a set of jumps and took them from another phone by clock time and cross-correlation.",
+  setup_trimmed_by_time: "A start or end jump marker was missing, so the first or last 60 s of the recording was treated as set-up.",
+  window_split_by_stops: "An early or late window was put together from clean stretches around stops.",
   ct_known_bias: "Contact time reads about 15 ms short of a force plate with this method (Falbriard 2018); no correction is applied.",
   outside_validated_speed: "The matched speed is outside the method's validated range (contact time 10 to 20 km/h, foot angles 8 to 16 km/h).",
 };
