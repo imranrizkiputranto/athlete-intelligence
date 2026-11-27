@@ -465,6 +465,9 @@ def test_push_session_summary(client, monkeypatch):
     r = rows[0]
     assert (r["phone"], r["batches"], r["missing_messages"], r["missing_message_ids"]) == ("left", 3, 1, "2")
     assert r["samples"] == 300 and r["mb_gzip"] <= r["mb_raw"]
+    # 300 samples over 3.99 s of sample time (messages 0, 1 and 3 of a 100/s stream): the lost second shows
+    assert r["sensors"] == "accelerometer 74.9/s"
+    assert r["median_receive_ms"] is not None and r["median_server_ms"] is not None
     batches = client.get("/api/eval/tables/rq5_push_batches").json()
     assert any(b["device_id"] == "dev-sum" for b in batches) and "path" not in batches[0]
     assert client.get("/api/eval/tables/rq5_push_sessions.csv").status_code == 200

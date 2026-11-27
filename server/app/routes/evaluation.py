@@ -181,8 +181,27 @@ async def rq5_push_batches() -> list[dict]:
     """RQ5: every streamed batch (Sensor Logger HTTP Push, CTI-14), oldest first."""
     docs = await get_db().ingest_batches.find({}, {"path": 0}).sort("received_at", 1).to_list(None)
     keep = ["phone", "device_id", "session_id", "message_id", "test", "received_at", "samples", "first_sample_ns",
-            "last_sample_ns", "bytes_raw", "bytes_gzip", "handling_ms", "result", "error"]
-    return [{"batch_id": d["_id"], **{k: _iso(d.get(k)) for k in keep}} for d in docs]
+            "last_sample_ns", "bytes_raw", "bytes_gzip", "receive_ms", "server_ms", "handling_ms", "result", "error"]
+    return [{"batch_id": d["_id"], **{k: _iso(d.get(k)) for k in keep},
+             "sensors": " ".join(f"{k}:{v.get('n')}" for k, v in sorted((d.get("sensors") or {}).items())) or None}
+            for d in docs]
+
+
+def _sensor_rates(ds: list[dict]) -> str | None:
+    """'accelerometer 100.0/s, gravity 100.0/s' over a recording: samples / time span per sensor."""
+    agg: dict[str, list] = {}
+    for d in ds:
+        for name, v in (d.get("sensors") or {}).items():
+            a = agg.setdefault(name, [0, None, None])
+            a[0] += v.get("n") or 0
+            if v.get("t0") is not None:
+                a[1] = v["t0"] if a[1] is None else min(a[1], v["t0"])
+                a[2] = v["t1"] if a[2] is None else max(a[2], v["t1"])
+    parts = []
+    for name, (n, lo, hi) in sorted(agg.items(), key=lambda x: -x[1][0]):
+        rate = f"{(n - 1) / ((hi - lo) / 1e9):.1f}/s" if lo is not None and hi and hi > lo else "rate n/a"
+        parts.append(f"{name} {rate}")
+    return ", ".join(parts) or None
 
 
 async def rq5_push_sessions() -> list[dict]:
@@ -217,10 +236,15 @@ async def rq5_push_sessions() -> list[dict]:
             "max_interval_s": round(max(gaps), 2) if gaps else None,
             "gaps_over_2s": sum(g > 2 for g in gaps),
             "samples": sum(d.get("samples") or 0 for d in ds),
+            "sensors": _sensor_rates(ds),
             "sample_span_s": round((max(lasts) - min(firsts)) / 1e9, 1) if firsts and lasts else None,
             "mb_raw": round(raw / 1e6, 2), "mb_gzip": round(gz / 1e6, 2),
             "mb_per_min_raw": round(raw / 1e6 * per_min, 2) if per_min else None,
             "median_handling_ms": _median([d.get("handling_ms") for d in ds]),
+            # receive = request start to body complete as seen by the server (behind Railway's proxy);
+            # server = decode, gzip, write and log
+            "median_receive_ms": _median([d.get("receive_ms") for d in ds]),
+            "median_server_ms": _median([d.get("server_ms") for d in ds]),
             # newest sample to arrival; phone and server clocks are not synchronised, so indicative only
             "median_delay_s": round(_median(delays), 2) if delays else None,
         })

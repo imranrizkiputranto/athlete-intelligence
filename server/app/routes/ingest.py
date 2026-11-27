@@ -33,6 +33,7 @@ router = APIRouter()
 log = logging.getLogger("runpod")
 
 SAFE_ID = re.compile(r"[^A-Za-z0-9-]")
+SAFE_NAME = re.compile(r"[^A-Za-z0-9_]")  # sensor names become MongoDB keys: no dots or dollar signs
 
 
 def phone_for_key(header: str) -> str | None:
@@ -74,6 +75,7 @@ async def ingest(request: Request):
         return JSONResponse({"ok": False, "error": f"bad key: {reason}"}, status_code=401)
 
     raw = await request.body()
+    t_received = time.perf_counter()  # body complete, as seen by the server (Railway's proxy is in between)
     if request.headers.get("content-encoding", "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":
         raw = gzip.decompress(raw)
     if len(raw) > settings.max_ingest_bytes:
@@ -93,6 +95,17 @@ async def ingest(request: Request):
     message = body.get("messageId")
     payload = body.get("payload") if isinstance(body.get("payload"), list) else []
     times = [s["time"] for s in payload if isinstance(s, dict) and isinstance(s.get("time"), (int, float))]
+    # Samples and time span per sensor, so the summary shows each phone's streams and their rates.
+    sensors: dict[str, dict] = {}
+    for s in payload:
+        if not isinstance(s, dict):
+            continue
+        entry = sensors.setdefault(SAFE_NAME.sub("_", str(s.get("name", "?")))[:40], {"n": 0, "t0": None, "t1": None})
+        entry["n"] += 1
+        t = s.get("time")
+        if isinstance(t, (int, float)):
+            entry["t0"] = t if entry["t0"] is None else min(entry["t0"], t)
+            entry["t1"] = t if entry["t1"] is None else max(entry["t1"], t)
     is_test = bool(payload) and all(isinstance(s, dict) and s.get("name") == "test" for s in payload)
 
     name = f"{message:06d}" if isinstance(message, int) and message >= 0 else new_id("m")
@@ -106,7 +119,11 @@ async def ingest(request: Request):
         "message_id": message if isinstance(message, int) else None, "test": is_test,
         "received_at": t_arrival, "samples": len(payload),
         "first_sample_ns": min(times) if times else None, "last_sample_ns": max(times) if times else None,
+        "sensors": sensors,
         "bytes_raw": len(raw), "bytes_gzip": gz_bytes, "path": str(path),
+        # receive: request start to body complete; server: decode, gzip, write and log; handling: both
+        "receive_ms": round((t_received - t0) * 1000, 1),
+        "server_ms": round((time.perf_counter() - t_received) * 1000, 1),
         "handling_ms": round((time.perf_counter() - t0) * 1000, 1), "result": "saved",
     })
     return {"ok": True}
