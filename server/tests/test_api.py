@@ -370,6 +370,12 @@ def test_ingest_rejects_bad_key(client, monkeypatch):
     assert client.post("/ingest", json=_batch()).status_code == 401
     assert client.post("/ingest", json=_batch(), headers={"Authorization": "nope"}).status_code == 401
     assert client.post("/ingest", json=_batch(), headers={"Authorization": "Bearer key-hrx"}).status_code == 401
+    r = client.post("/ingest", json=_batch())
+    assert r.json()["error"] == "bad key: no Authorization header received"
+    r = client.post("/ingest", json=_batch(), headers={"Authorization": "x"})
+    assert r.json()["error"] == "bad key: key not recognised"
+    monkeypatch.setattr(settings, "phone_keys", "")
+    assert "no PHONE_KEYS" in client.post("/ingest", json=_batch(), headers={"Authorization": "x"}).json()["error"]
 
 
 def test_ingest_stores_gzip_and_logs(client, monkeypatch):
@@ -434,6 +440,7 @@ def test_startup_survives_index_failure(monkeypatch):
         raise RuntimeError("index build: insufficient disk space")
 
     monkeypatch.setattr(dbmod, "_create_indexes", refuse)
+    monkeypatch.setattr(dbmod, "_client", None)   # restored afterwards, so the shared test client keeps working
 
     async def run():
         await dbmod.connect()       # must not raise
@@ -441,3 +448,23 @@ def test_startup_survives_index_failure(monkeypatch):
         await dbmod.close()
 
     asyncio.run(run())
+
+
+def test_push_session_summary(client, monkeypatch):
+    """RQ5 table for streamed batches: missing messageIds and gaps per phone recording."""
+    from app.config import settings
+    monkeypatch.setattr(settings, "phone_keys", "left:k-sum")
+    h = {"Authorization": "k-sum"}
+    for msg in (0, 1, 3):        # message 2 never arrives
+        r = client.post("/ingest", json=_batch(msg=msg, device="dev-sum", session="s-sum"), headers=h)
+        assert r.status_code == 200
+    test_batch = _batch(msg=0, device="dev-sum", session="s-sum-t", n=1, name="test")
+    client.post("/ingest", json=test_batch, headers=h)
+    rows = [r for r in client.get("/api/eval/tables/rq5_push_sessions").json() if r["device_id"] == "dev-sum"]
+    assert len(rows) == 1                                  # the test-button session is left out
+    r = rows[0]
+    assert (r["phone"], r["batches"], r["missing_messages"], r["missing_message_ids"]) == ("left", 3, 1, "2")
+    assert r["samples"] == 300 and r["mb_gzip"] <= r["mb_raw"]
+    batches = client.get("/api/eval/tables/rq5_push_batches").json()
+    assert any(b["device_id"] == "dev-sum" for b in batches) and "path" not in batches[0]
+    assert client.get("/api/eval/tables/rq5_push_sessions.csv").status_code == 200

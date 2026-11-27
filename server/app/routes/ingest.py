@@ -60,9 +60,18 @@ def _write(path, data: bytes) -> int:
 async def ingest(request: Request):
     t_arrival = now()
     t0 = time.perf_counter()
-    phone = phone_for_key(request.headers.get("authorization", ""))
+    header = request.headers.get("authorization", "")
+    phone = phone_for_key(header)
     if phone is None:
-        return JSONResponse({"ok": False, "error": "bad key"}, status_code=401)
+        # Say why, without revealing any key; log the header names (never values) to debug app settings.
+        if not settings.phone_key_map():
+            reason = "server has no PHONE_KEYS set (or the service was not redeployed after setting them)"
+        elif not header.strip():
+            reason = "no Authorization header received"
+        else:
+            reason = "key not recognised"
+        log.warning("ingest 401: %s; header names: %s", reason, sorted(request.headers.keys()))
+        return JSONResponse({"ok": False, "error": f"bad key: {reason}"}, status_code=401)
 
     raw = await request.body()
     if request.headers.get("content-encoding", "").lower() == "gzip" or raw[:2] == b"\x1f\x8b":

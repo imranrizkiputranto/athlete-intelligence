@@ -3,7 +3,8 @@
     GET /api/eval/tables/{name}        JSON rows
     GET /api/eval/tables/{name}.csv    the same rows as a CSV download
 
-Names: rq3_runs, rq4_models, rq4_explanations, rq5_uploads, rq5_runs.
+Names: rq3_runs, rq4_models, rq4_explanations, rq5_uploads, rq5_runs, rq5_push_sessions,
+rq5_push_batches.
 Every value is copied from a stored analysis, explanation or log entry; the only arithmetic
 is counting, summing and taking medians across rows. Descriptive only (RQ3: no significance
 testing with 3 to 5 runs, project log S2).
@@ -176,8 +177,59 @@ async def rq5_runs() -> list[dict]:
     return rows
 
 
+async def rq5_push_batches() -> list[dict]:
+    """RQ5: every streamed batch (Sensor Logger HTTP Push, CTI-14), oldest first."""
+    docs = await get_db().ingest_batches.find({}, {"path": 0}).sort("received_at", 1).to_list(None)
+    keep = ["phone", "device_id", "session_id", "message_id", "test", "received_at", "samples", "first_sample_ns",
+            "last_sample_ns", "bytes_raw", "bytes_gzip", "handling_ms", "result", "error"]
+    return [{"batch_id": d["_id"], **{k: _iso(d.get(k)) for k in keep}} for d in docs]
+
+
+async def rq5_push_sessions() -> list[dict]:
+    """RQ5: one row per phone recording (device and session): batches, missing messageIds, gaps,
+    data rate and delay. Sensor Logger's test-button batches are left out."""
+    docs = await get_db().ingest_batches.find({"result": "saved", "test": {"$ne": True}}, {"path": 0}) \
+        .sort("received_at", 1).to_list(None)
+    groups: dict[tuple, list[dict]] = {}
+    for d in docs:
+        groups.setdefault((d.get("phone"), d.get("device_id"), d.get("session_id")), []).append(d)
+    rows = []
+    for (phone, device, session), ds in groups.items():
+        arr = [d["received_at"].timestamp() for d in ds]
+        gaps = [b - a for a, b in zip(arr, arr[1:], strict=False)]
+        ids = [d["message_id"] for d in ds if isinstance(d.get("message_id"), int)]
+        missing = sorted(set(range(min(ids), max(ids) + 1)) - set(ids)) if ids else []
+        span = arr[-1] - arr[0]
+        raw = sum(d.get("bytes_raw") or 0 for d in ds)
+        gz = sum(d.get("bytes_gzip") or 0 for d in ds)
+        per_min = (len(ds) - 1) / len(ds) * 60 / span if span > 0 else None  # batches spanned per minute
+        delays = [d["received_at"].timestamp() - d["last_sample_ns"] / 1e9 for d in ds if d.get("last_sample_ns")]
+        firsts = [d["first_sample_ns"] for d in ds if d.get("first_sample_ns")]
+        lasts = [d["last_sample_ns"] for d in ds if d.get("last_sample_ns")]
+        rows.append({
+            "phone": phone, "device_id": device, "session_id": session,
+            "first_arrival": _iso(ds[0]["received_at"]), "last_arrival": _iso(ds[-1]["received_at"]),
+            "arrival_span_s": round(span, 1), "batches": len(ds),
+            "message_id_first": min(ids) if ids else None, "message_id_last": max(ids) if ids else None,
+            "missing_messages": len(missing), "missing_message_ids": " ".join(map(str, missing[:50])) or None,
+            "duplicate_messages": len(ids) - len(set(ids)),
+            "median_interval_s": round(_median(gaps), 3) if gaps else None,
+            "max_interval_s": round(max(gaps), 2) if gaps else None,
+            "gaps_over_2s": sum(g > 2 for g in gaps),
+            "samples": sum(d.get("samples") or 0 for d in ds),
+            "sample_span_s": round((max(lasts) - min(firsts)) / 1e9, 1) if firsts and lasts else None,
+            "mb_raw": round(raw / 1e6, 2), "mb_gzip": round(gz / 1e6, 2),
+            "mb_per_min_raw": round(raw / 1e6 * per_min, 2) if per_min else None,
+            "median_handling_ms": _median([d.get("handling_ms") for d in ds]),
+            # newest sample to arrival; phone and server clocks are not synchronised, so indicative only
+            "median_delay_s": round(_median(delays), 2) if delays else None,
+        })
+    return rows
+
+
 TABLES = {"rq3_runs": rq3_runs, "rq4_models": rq4_models, "rq4_explanations": rq4_explanations,
-          "rq5_uploads": rq5_uploads, "rq5_runs": rq5_runs}
+          "rq5_uploads": rq5_uploads, "rq5_runs": rq5_runs,
+          "rq5_push_sessions": rq5_push_sessions, "rq5_push_batches": rq5_push_batches}
 
 
 def to_csv(rows: list[dict]) -> str:

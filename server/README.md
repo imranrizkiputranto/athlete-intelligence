@@ -45,7 +45,7 @@ Raw 500 Hz samples never go into MongoDB. No time series collection for now: the
 | POST | `/api/runs/{id}/explanations` | LLM explanation (OpenRouter), stored with prompt, model, response, usage, cost, latency, number check |
 | PATCH | `/api/explanations/{id}` | Runner's usefulness rating 1 to 5 (RQ4) |
 | GET | `/api/eval/uploads`, `/api/eval/runs` | Upload log and per-run timings (RQ5) |
-| GET | `/api/eval/tables/{name}`, `/api/eval/tables/{name}.csv` | Evaluation tables as JSON or CSV: `rq3_runs`, `rq4_models`, `rq4_explanations`, `rq5_uploads`, `rq5_runs` |
+| GET | `/api/eval/tables/{name}`, `/api/eval/tables/{name}.csv` | Evaluation tables as JSON or CSV: `rq3_runs`, `rq4_models`, `rq4_explanations`, `rq5_uploads`, `rq5_runs`, `rq5_push_sessions`, `rq5_push_batches` |
 
 ## Pipeline hook
 
@@ -68,6 +68,7 @@ Only the analysis's `llm_input` block is sent (the Pipeline's findings, the metr
 - **Key:** set `PHONE_KEYS=left:<key>,right:<key>,hr:<key>` on the server and type the phone's key into Sensor Logger's "Auth Header". `Authorization: <key>` and `Authorization: Bearer <key>` are both accepted; anything else is 401.
 - **Stored:** the body as received, gzip-compressed, at `DATA_DIR/raw/push/<deviceId>/<sessionId>/<messageId>.json.gz`. A resent message is kept beside the first.
 - **Logged** (MongoDB `ingest_batches`, one row per batch, RQ5): phone name, device and session IDs, `messageId`, arrival time, samples, first and last sample time (ns), raw and gzip bytes, handling time, and whether it was Sensor Logger's test-button batch.
+- **Check a recording** (RQ5): `GET /api/eval/tables/rq5_push_sessions` (add `.csv` for a file) gives one row per phone recording: batches, first and last `messageId`, missing messages, gaps over 2 s, samples, MB raw and gzip, MB per minute, handling time and an indicative delay (phone and server clocks are not synchronised). `rq5_push_batches` lists every batch. On Railway these need the `X-Api-Key` header.
 - Not yet: grouping the three phones into a run and running the Pipeline (CTI-18).
 
 Test with curl:
