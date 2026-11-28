@@ -11,11 +11,14 @@
         DATA_DIR/streams/<device>/<session>/, so the Pipeline reads it like an exported folder
         |
     group: the phone's key name is its role (left, right, hr; app/roles.py). The recording joins
-        a run that started within GROUP_WINDOW_S and has that role free (services.assign_run),
-        else a new run. Keys with any other name are stored but not processed.
+        the run whose recordings it overlaps most in time and that has that role free, else a new
+        run. Keys with any other name, and recordings under STREAM_MIN_S (60 s), are stored but
+        not processed.
         |
     process: once no other recording in the same window is still open, process_run (feet as
         pod_files, HR as hr_files), then the LLM explanation if OpenRouter is configured.
+    regroup: POST /api/streams/regroup detaches the recordings of given runs, deletes those runs
+        and sweeps again, so runs grouped under an older rule are rebuilt.
 
 Completeness per recording (RQ5: batches, missing messages, resends, out of order, gaps per
 sensor, delay) is stored on the `streams` document and exported as the rq5_streams table.
@@ -39,7 +42,7 @@ from starlette.concurrency import run_in_threadpool
 from .config import settings
 from .db import get_db, new_id, now
 from .roles import ROLES
-from .services import assign_run, explain_run, process_run
+from .services import explain_run, new_run, process_run
 
 log = logging.getLogger("runpod")
 _lock = asyncio.Lock()
@@ -51,6 +54,7 @@ EXPORT_NAMES = {
     "magnetometer": "Magnetometer", "magnetometeruncalibrated": "MagnetometerUncalibrated",
     "orientation": "Orientation", "pedometer": "Pedometer", "activity": "Activity",
     "heartrate": "HeartRate", "barometer": "Barometer", "battery": "Battery",
+    "bluetoothmetadata": "BluetoothMetadata",  # strap name, read by the Pipeline (28 Nov push: this name)
 }
 NOT_WRITTEN = {"location", "test"}
 SAFE_FILE = re.compile(r"[^A-Za-z0-9_-]")
@@ -62,12 +66,15 @@ def _export_name(name: str, values: dict) -> tuple[str, str | None]:
 
     A Bluetooth heart-rate strap becomes bluetooth-data-hrs-<id>.csv with heartRate_bpm, as in an
     export. Its push name has not been seen yet (first strap push on 28 Nov), so any non-watch
-    stream carrying a heart-rate value is treated as the strap."""
+    stream carrying a heart-rate value is treated as the strap. The 28 Nov push named it
+    bluetooth-data-hrs-<strap id>, as the export file is."""
     low = name.lower()
     hr_key = next((k for k in values if HR_KEY.search(k)), None)
     if hr_key and low != "heartrate":
         dev = re.sub(r"^bluetooth(-data)?(-hrs)?[-_]?", "", name, flags=re.I) or "stream"
         return f"bluetooth-data-hrs-{SAFE_FILE.sub('', dev)[:64] or 'stream'}", hr_key
+    if low.startswith("bluetooth-"):  # e.g. a device's signal strength: keep the export's name
+        return SAFE_FILE.sub("", name)[:100], None
     return EXPORT_NAMES.get(low) or SAFE_FILE.sub("", name.title())[:64] or "Unknown", None
 
 
@@ -195,10 +202,36 @@ async def _groups(since: datetime) -> list[dict]:
     return await (await get_db().ingest_batches.aggregate(pipeline)).to_list(None)
 
 
-def _in_window(t0_ns: int | None, start_unix: int | None) -> bool:
-    if not t0_ns or not start_unix:
-        return False
-    return abs(t0_ns / 1e9 - start_unix) <= settings.group_window_s
+def _overlap_s(a0, a1, b0, b1) -> float:
+    """Seconds two recordings overlap in time (ns bounds); 0 if they do not, or a bound is missing."""
+    if None in (a0, a1, b0, b1):
+        return 0.0
+    return max(0.0, (min(a1, b1) - max(a0, b0)) / 1e9)
+
+
+async def _run_for(start_ns: int, end_ns: int, role: str) -> str:
+    """The run of the recordings this one overlaps most in time, with this phone's slot free.
+
+    Overlap, not "started within 10 min" (services.assign_run): on 28 Nov a restart 7 min after a
+    first walk put the second walk's feet into the first walk's run (worklog 28 Nov)."""
+    db = get_db()
+    best, best_s = None, 0.0
+    async for s in db.streams.find({"status": "assembled", "run_id": {"$ne": None}}):
+        ov = _overlap_s(start_ns, end_ns, s.get("start_ns"), s.get("end_ns"))
+        if ov > best_s:
+            roles = [role, None] if role == "hr" else [role]
+            if not await db.hr_files.find_one({"run_id": s["run_id"], "role": {"$in": roles}}, {"_id": 1}):
+                best, best_s = s["run_id"], ov
+    if best and await db.runs.find_one({"_id": best}, {"_id": 1}):
+        return best
+    return await new_run(start_ns // 1_000_000_000)
+
+
+async def _run_span(run_id: str) -> tuple[int | None, int | None]:
+    docs = await get_db().streams.find({"run_id": run_id, "status": "assembled"}).to_list(None)
+    starts = [d["start_ns"] for d in docs if d.get("start_ns")]
+    ends = [d["end_ns"] for d in docs if d.get("end_ns")]
+    return (min(starts) if starts else None, max(ends) if ends else None)
 
 
 async def sweep(at: datetime | None = None) -> dict:
@@ -212,7 +245,8 @@ async def _sweep(at: datetime) -> dict:
     cutoff = at - timedelta(seconds=settings.stream_end_after_s)
     report = {"assembled": [], "open": 0, "ignored": [], "failed": [], "processed": [], "waiting": []}
     touched: set[str] = set()
-    for g in await _groups(at - timedelta(hours=settings.stream_lookback_h)):
+    groups = sorted(await _groups(at - timedelta(hours=settings.stream_lookback_h)), key=lambda g: g["t0"] or 0)
+    for g in groups:
         phone, device, session = g["_id"]["phone"], g["_id"]["device"], g["_id"]["session"]
         sid = f"st_{device}_{session}"
         doc = await db.streams.find_one({"_id": sid})
@@ -228,9 +262,11 @@ async def _sweep(at: datetime) -> dict:
             await db.streams.update_one({"_id": sid}, {"$set": {**base, "status": "open", "updated_at": at},
                                                        "$setOnInsert": {"created_at": at}}, upsert=True)
             continue
-        if phone not in ROLES or "unknown" in (device, session):
+        span_s = ((g["t1"] or 0) - (g["t0"] or 0)) / 1e9
+        if phone not in ROLES or "unknown" in (device, session) or span_s < settings.stream_min_s:
             reason = (f"key name {phone!r} is not a role ({', '.join(ROLES)})" if phone not in ROLES
-                      else "batch has no deviceId or sessionId")
+                      else "batch has no deviceId or sessionId" if "unknown" in (device, session)
+                      else f"shorter than {settings.stream_min_s} s ({span_s:.0f} s), e.g. a false start")
             log.warning("stream %s not processed: %s", sid, reason)
             report["ignored"].append(sid)
             await db.streams.update_one({"_id": sid}, {"$set": {**base, "status": "ignored", "reason": reason,
@@ -252,13 +288,12 @@ async def _sweep(at: datetime) -> dict:
                                                        "$setOnInsert": {"created_at": at}}, upsert=True)
             continue
 
-        start_unix = comp["start_ns"] // 1_000_000_000
         # Re-assembled (late batches): keep the run its file is in now, even if moved on the dashboard.
         prev = (await db.hr_files.find_one({"_id": doc["file_id"]}, {"run_id": 1})
                 if doc and doc.get("file_id") else None)
         run_id = (prev or {}).get("run_id")
         if not run_id or not await db.runs.find_one({"_id": run_id}, {"_id": 1}):
-            run_id = await assign_run(start_unix, role=phone)
+            run_id = await _run_for(comp["start_ns"], comp["end_ns"], phone)
         file_id = (doc or {}).get("file_id") or new_id("hr")
         await db.hr_files.replace_one({"_id": file_id}, {
             "_id": file_id, "run_id": run_id, "role": phone, "mount": "foot" if phone != "hr" else None,
@@ -277,9 +312,10 @@ async def _sweep(at: datetime) -> dict:
         touched.add(run_id)
 
     for run_id in sorted(touched):
-        run = await db.runs.find_one({"_id": run_id})
+        r0, r1 = await _run_span(run_id)
         still_open = [s async for s in db.streams.find({"status": "open", "phone": {"$in": list(ROLES)}})
-                      if _in_window(s.get("start_ns"), run.get("start_unix"))]
+                      if _overlap_s(r0, r1 + settings.stream_end_after_s * 10**9 if r1 else None,
+                                    s.get("start_ns"), s.get("end_ns")) > 0]
         if still_open:  # another phone of this run is still sending: process once, when it ends
             report["waiting"].append(run_id)
             continue
@@ -291,6 +327,27 @@ async def _sweep(at: datetime) -> dict:
             except Exception:  # the run is processed; the explanation can be asked for on the dashboard
                 log.warning("automatic explanation failed for %s", run_id, exc_info=True)
     return report
+
+
+async def regroup(run_ids: list[str]) -> dict:
+    """Take the streamed recordings out of these runs, delete the runs, and sweep again."""
+    async with _lock:
+        db = get_db()
+        sids = [d["_id"] async for d in db.streams.find({"run_id": {"$in": run_ids}}, {"_id": 1})]
+        await db.hr_files.delete_many({"run_id": {"$in": run_ids}, "source": "stream"})
+        deleted = []
+        for run_id in run_ids:
+            if await db.pod_files.find_one({"run_id": run_id}) or await db.hr_files.find_one({"run_id": run_id}):
+                continue  # still holds uploaded files: keep it
+            for name in ("analyses", "explanations"):
+                await db[name].delete_many({"run_id": run_id})
+            if (await db.runs.delete_one({"_id": run_id})).deleted_count:
+                deleted.append(run_id)
+        await db.streams.update_many({"_id": {"$in": sids}}, {
+            "$set": {"status": "pending", "run_id": None, "file_id": None, "batches_logged": None},
+        })
+        report = await _sweep(now())
+    return {"recordings": len(sids), "runs_deleted": deleted, **report}
 
 
 async def run_forever() -> None:

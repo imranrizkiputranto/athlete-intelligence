@@ -263,6 +263,7 @@ async def rq5_streams() -> list[dict]:
         c = d.get("completeness") or {}
         sensors = c.get("sensors") or {}
         run = runs.get(d.get("run_id")) or {}
+        acc = sensors.get("accelerometer") or {}
         rows.append({
             "stream_id": d["_id"], "phone": d.get("phone"), "status": d.get("status"), "run_id": d.get("run_id"),
             "run_status": run.get("status"), "first_received_at": _iso(d.get("first_received_at")),
@@ -270,9 +271,12 @@ async def rq5_streams() -> list[dict]:
             "batches": c.get("batches"), "missing_messages": c.get("missing_messages"), "loss_pct": c.get("loss_pct"),
             "duplicates": c.get("duplicates"), "out_of_order": c.get("out_of_order"), "samples": c.get("samples"),
             "sensors": ", ".join(f"{n} {v.get('rate_hz')}/s" for n, v in sensors.items()) or None,
-            "sample_gaps": sum(v.get("gaps") or 0 for v in sensors.values()) if sensors else None,
-            "sample_gap_total_s": (round(sum(v.get("gap_total_s") or 0 for v in sensors.values()), 2)
-                                   if sensors else None),
+            # Gaps on the accelerometer only: every motion stream shares its timestamps, and the
+            # sparse Bluetooth streams (signal strength, metadata) would count their normal spacing.
+            "acc_rate_hz": acc.get("rate_hz"), "acc_samples": acc.get("samples"), "acc_gaps": acc.get("gaps"),
+            "acc_gap_total_s": acc.get("gap_total_s"), "acc_longest_gap_s": acc.get("longest_gap_s"),
+            "acc_gap_pct_of_span": (round(100 * acc["gap_total_s"] / c["span_s"], 2)
+                                    if acc.get("gap_total_s") is not None and c.get("span_s") else None),
             "median_delay_s": c.get("median_delay_s"), "max_delay_s": c.get("max_delay_s"),
             "stream_end_to_processed_s": run.get("upload_to_processed_s"),
             "reason": d.get("reason") or (d.get("error") or "")[:200] or None,

@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     # stream_end_after_s (Sensor Logger sends no end marker). stream_sweep_s 0 turns the sweep off.
     stream_end_after_s: int = 120
     stream_sweep_s: int = 30
+    stream_min_s: int = 60  # shorter recordings (false starts) are stored but not processed
     stream_lookback_h: int = 48  # recordings older than this are not looked at again
     stream_gap_s: float = 0.5  # a sample gap longer than this (or 3 x the usual interval) counts as a gap
     stream_auto_explain: bool = True  # ask the LLM once a streamed run is processed (needs OPENROUTER_API_KEY)

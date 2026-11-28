@@ -41,17 +41,17 @@ def db():
     return MongoClient(os.environ.get("MONGO_URL", "mongodb://127.0.0.1:27017"))[settings.mongo_db]
 
 
-def batch(msg: int, device: str, session: str, *, hr: bool = False, start_ns: int = T0) -> dict:
+def batch(msg: int, device: str, session: str, *, hr: bool = False, start_ns: int = T0, hz: int = HZ) -> dict:
     """One 1 s batch as Sensor Logger sends it: motion at 100 Hz sharing timestamps, HR at 1 Hz."""
     out = []
-    for k in range(HZ):
-        t = start_ns + msg * 10**9 + k * 10**7
+    for k in range(hz):
+        t = start_ns + msg * 10**9 + k * (10**9 // hz)
         ph = 2 * math.pi * 2.8 * t / 1e9  # a running-like 2.8 Hz swing
         out += [{"name": "accelerometer", "time": t, "values": {"z": 3 * math.sin(ph), "y": 0.5, "x": 0.1}},
                 {"name": "gravity", "time": t, "values": {"z": -9.8, "y": -0.2, "x": 0.0}},
                 {"name": "gyroscope", "time": t, "values": {"z": 0.1, "y": 4 * math.cos(ph), "x": 0.2}}]
     if hr:
-        out.append({"name": "bluetooth-ABC123", "time": start_ns + msg * 10**9 + 5 * 10**8,
+        out.append({"name": "bluetooth-data-hrs-ABC123", "time": start_ns + msg * 10**9 + 5 * 10**8,
                     "values": {"heartRate": 140 + msg % 5}})
     out.append({"name": "location", "time": start_ns + msg * 10**9, "values": {"latitude": 51.5, "longitude": -0.2}})
     return {"messageId": msg, "sessionId": session, "deviceId": device, "payload": out}
@@ -65,11 +65,15 @@ def push(client, key: str, body: dict):
 def test_export_names():
     assert _export_name("accelerometeruncalibrated", {"x": 1}) == ("AccelerometerUncalibrated", None)
     assert _export_name("bluetooth-ABC", {"heartRate": 1}) == ("bluetooth-data-hrs-ABC", "heartRate")
+    assert _export_name("bluetooth-data-hrs-ABC", {"heartRate": 1}) == ("bluetooth-data-hrs-ABC", "heartRate")
+    assert _export_name("bluetooth-ABC", {"rssi": -60}) == ("bluetooth-ABC", None)
+    assert _export_name("bluetoothmetadata", {"name": "COROS"}) == ("BluetoothMetadata", None)
     assert _export_name("heartrate", {"bpm": 1}) == ("HeartRate", None)  # Apple Watch keeps its own file
 
 
 def test_three_phones_become_one_processed_run(client, db, monkeypatch):
     monkeypatch.setattr(settings, "phone_keys", KEYS)
+    monkeypatch.setattr(settings, "stream_min_s", 10)
     n = 30
     for m in range(n):
         if m != 7:                                   # left: message 7 lost
@@ -113,8 +117,10 @@ def test_three_phones_become_one_processed_run(client, db, monkeypatch):
     acc = pd.read_csv(folder / "Accelerometer.csv")
     assert acc["time"].is_monotonic_increasing and acc["time"].is_unique
 
-    rows = client.get("/api/eval/tables/rq5_streams").json()
-    assert {r["phone"]: r["loss_pct"] for r in rows if r["status"] == "assembled"}["left"] == pytest.approx(3.33)
+    rows = {r["phone"]: r for r in client.get("/api/eval/tables/rq5_streams").json() if r["status"] == "assembled"}
+    assert rows["left"]["loss_pct"] == pytest.approx(3.33)
+    assert rows["left"]["acc_gaps"] == 1 and rows["left"]["acc_gap_total_s"] == pytest.approx(1.01)
+    assert rows["hr"]["acc_gaps"] == 0  # the 1 Hz strap does not count as gaps
 
     # Nothing new: a second sweep leaves it alone.
     rep = client.post("/api/streams/sweep").json()
@@ -128,6 +134,7 @@ def test_three_phones_become_one_processed_run(client, db, monkeypatch):
 
 def test_run_waits_for_the_last_phone(client, db, monkeypatch):
     monkeypatch.setattr(settings, "phone_keys", KEYS)
+    monkeypatch.setattr(settings, "stream_min_s", 0)
     start = T0 + 3600 * 10**9  # an hour later: a separate run
     for m in range(5):
         push(client, "k-left", batch(m, "dev-left", "s-left-2", start_ns=start))
@@ -144,6 +151,37 @@ def test_run_waits_for_the_last_phone(client, db, monkeypatch):
     rep = client.post("/api/streams/sweep").json()
     assert rep["processed"] == [run_id]
     assert sorted(f["role"] for f in client.get(f"/api/runs/{run_id}").json()["hr_files"]) == ["hr", "left"]
+
+
+def test_restart_makes_two_runs_and_regroup_rebuilds_them(client, db, monkeypatch):
+    """28 Nov at home: a 17 s false start on the HR phone, a 3 min walk, then a 10 min walk started
+    7 min later. Each walk must be its own run with all three phones; the false start is ignored."""
+    monkeypatch.setattr(settings, "phone_keys", KEYS)
+    monkeypatch.setattr(settings, "stream_end_after_s", 0)
+    base = T0 + 7200 * 10**9
+    for m in range(17):
+        push(client, "k-hr", batch(m, "dev-hr", "r-false", hr=True, start_ns=base, hz=10))
+    walks = [("r-w1", base + 80 * 10**9, 90), ("r-w2", base + 500 * 10**9, 120)]
+    for session, start, secs in walks:
+        for m in range(secs):
+            for key, dev in (("k-left", "dev-left"), ("k-right", "dev-right"), ("k-hr", "dev-hr")):
+                push(client, key, batch(m, dev, f"{session}-{dev}", hr=dev == "dev-hr", start_ns=start, hz=10))
+    rep = client.post("/api/streams/sweep").json()
+    assert rep["ignored"] == ["st_dev-hr_r-false"] and len(rep["processed"]) == 2
+    assert "false start" in db.streams.find_one({"_id": "st_dev-hr_r-false"})["reason"]
+
+    def runs_of(run_ids):
+        return {r: sorted(f["role"] for f in client.get(f"/api/runs/{r}").json()["hr_files"]) for r in run_ids}
+
+    assert list(runs_of(rep["processed"]).values()) == [["hr", "left", "right"]] * 2
+    walk_runs = {w: {d["run_id"] for d in db.streams.find({"session_id": {"$regex": f"^{w}-"}})}
+                 for w in ("r-w1", "r-w2")}
+    assert all(len(v) == 1 for v in walk_runs.values()) and walk_runs["r-w1"] != walk_runs["r-w2"]
+
+    # Regroup rebuilds the same two runs from the stored batches.
+    again = client.post("/api/streams/regroup", json={"run_ids": rep["processed"]}).json()
+    assert again["recordings"] == 6 and sorted(again["runs_deleted"]) == sorted(rep["processed"])
+    assert len(again["processed"]) == 2 and list(runs_of(again["processed"]).values()) == [["hr", "left", "right"]] * 2
 
 
 def test_pipeline_reads_an_assembled_foot_phone(client, db):

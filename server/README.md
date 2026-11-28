@@ -45,6 +45,7 @@ Raw 500 Hz samples never go into MongoDB. No time series collection for now: the
 | DELETE | `/api/runs/{id}` | Remove a run and its records (e.g. a test recording); raw files stay on disk |
 | GET | `/api/streams` | Streamed phone recordings: status, run, completeness (CTI-18) |
 | POST | `/api/streams/sweep` | Handle ended recordings now instead of waiting for the background sweep |
+| POST | `/api/streams/regroup` | `{"run_ids": [...]}`: detach those runs' streamed recordings, delete the runs, group again |
 | POST | `/api/runs/{id}/explanations` | LLM explanation (OpenRouter), stored with prompt, model, response, usage, cost, latency, number check |
 | PATCH | `/api/explanations/{id}` | Runner's usefulness rating 1 to 5 (RQ4) |
 | GET | `/api/eval/uploads`, `/api/eval/runs` | Upload log and per-run timings (RQ5) |
@@ -90,10 +91,10 @@ three phones --1 s batches--> POST /ingest --> raw/push/<device>/<session>/<msg>
                                            \-> ingest_batches (one row per batch)
 background sweep, every STREAM_SWEEP_S (30 s)
   recording = (key name, deviceId, sessionId); ended when no batch for STREAM_END_AFTER_S (120 s)
-  key name not left/right/hr  -> streams.status "ignored" (stored, logged, not processed)
+  key name not left/right/hr, or under STREAM_MIN_S (60 s)  -> "ignored" (stored, logged)
   assemble  -> DATA_DIR/streams/<device>/<session>/  Accelerometer.csv, Gravity.csv, Gyroscope.csv,
                bluetooth-data-hrs-<id>.csv, Metadata.csv  (Sensor Logger export layout)
-  group     -> run within GROUP_WINDOW_S (10 min) with that role free, else a new run
+  group     -> the run whose recordings it overlaps most in time, with that role free, else a new run
   attach    -> hr_files row with the role (left/right = feet, hr = HR phone; app/roles.py)
   process   -> once no other recording in the window is still open: process_run, then the
                LLM explanation (if OPENROUTER_API_KEY is set)
@@ -101,7 +102,9 @@ background sweep, every STREAM_SWEEP_S (30 s)
 
 - **Roles:** the name before the colon in `PHONE_KEYS` is the phone's role, so no separate device registry is needed. A foot phone is assumed on the foot (move it to the shin on the Data tab if not).
 - **Assembly:** batches in `messageId` order, resent messages dropped, samples sorted by time and de-duplicated per sensor. Sensor Logger sends no end-of-recording field, so the end is the 2 min silence. Location samples, if sent, stay only in the raw batches.
-- **Completeness** (MongoDB `streams`, table `rq5_streams`): batches, missing messages and their IDs, loss %, resends, out-of-order arrivals, samples and rate per sensor, sample gaps (longer than 0.5 s or 3 × the usual interval), median and maximum delay, stream end to processed result (includes the 2 min wait).
+- **Grouping by overlap** (since 28 Nov): the first rule, "started within 10 min", failed on the first live test, where a restart 7 min after a first walk mixed the two walks across three runs. Recordings that overlap in time now form one run.
+- **Completeness** (MongoDB `streams`, table `rq5_streams`): batches, missing messages and their IDs, loss %, resends, out-of-order arrivals, samples and rate per sensor, accelerometer gaps (longer than 0.5 s or 3 × the usual interval; every motion stream shares its timestamps, so the accelerometer stands for all of them), median and maximum delay, stream end to processed result (includes the 2 min wait).
+- **Regroup:** `POST /api/streams/regroup` with the run IDs rebuilds runs made under an older rule from the stored batches.
 - **Late batches:** if more batches arrive for a recording already assembled (a phone that reconnects), the next sweep rebuilds it and re-analyses the run.
 - **Deleting a test run** (`DELETE /api/runs/{id}`) marks its recordings deleted; the sweep does not bring them back.
 - **Check:** replaying the 24 Nov steady run's three exports as 1,736 one-second batches per phone and assembling them gave all 40 metrics identical to the Pipeline run on the original exports (28 Nov).
