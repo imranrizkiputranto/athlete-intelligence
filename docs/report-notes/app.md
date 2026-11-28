@@ -20,6 +20,14 @@
 
 ## 1. Scope and status
 
+> [!important] Status update (App, 28 Nov): automatic data path live on Railway (CTI-14 done, CTI-18 in progress)
+> - **Hosted:** server, Pipeline and MongoDB on Railway (Hobby, region `iad`), defined in `.railway/railway.ts`; HTTPS only; `/api` behind `API_KEY` until the login (CTI-19).
+> - **Streaming:** three phones push 1 s batches to `POST /ingest` (per-phone keys); a sweep every 30 s ends a recording after 2 min without batches, rebuilds it in the Sensor Logger export layout, groups overlapping recordings into one run (role from the key name), runs the Pipeline and the explanation (`server/app/streams.py`). Live three-phone test 28 Nov: every batch arrived, stalls on mobile data, two runs built correctly after the grouping fix (section 4).
+> - **Not yet:** a streamed *run* with metrics (the 28 Nov test was a walk, below the Pipeline's running threshold); recommendation (CTI-13); dashboard recommendation card (CTI-15); login (CTI-19).
+> - **Tests:** server 39 of 39, Ruff clean (28 Nov).
+>
+> The 26 Nov block and the 17 Nov text below are kept as history.
+
 > [!important] Status update (App, 26 Nov): three-phone design, manual fallback built (CTI-7)
 > Since 23 Nov the sensors are three phones: two iPhone 16 Pro on the feet (armbands laced in, Sensor Logger about 100 Hz) and an iPhone 13 in the right thigh pocket recording the COROS strap. Pods are future work, so the pod upload API (`upload.md`) is off the main path.
 > - **Built (26 Nov, not committed):** each Sensor Logger export is stored with a role, `left`, `right` or `hr` (`server/app/roles.py`). The run page's Data tab has three slots (Left foot, Right foot, HR phone; `POST /api/runs/{id}/phones/{role}`). `analyse()` passes the foot zips to `analyse_run` as `pod_files` (foot `L`/`R`, `forward_axis` `+y`, position "left foot (phone in armband)") and the HR zip as `hr_files`. Foot phones can be marked as worn on the shin (gait then skipped, as the Pipeline intends). Overlapping analyses (three uploads in a row) are handled: a result whose inputs changed while it ran is dropped. Display text for the 0.5 to 0.6 caveats. Server tests 28 of 28 (27 Nov, after review fixes).
@@ -77,9 +85,9 @@ Raw 500 Hz samples never go into MongoDB (decision A3: no time-series collection
 
 **Auth:** one key per pod in the `X-Pod-Key` header, compared in constant time, keys only in the untracked `server/.env` and the pod's untracked `secrets.h`. Plain HTTP on the home network, so a key is visible to anyone sniffing the same Wi-Fi (stated limitation). The dashboard API has no login while local (`upload.md` section 8, open question 3). MongoDB listens on 127.0.0.1 only.
 
-**Hosted (27 Nov, CTI-14, in progress):** Railway project with MongoDB and the API built from GitHub (`server/Dockerfile`; project defined in `.railway/railway.ts`); raw push batches on a Railway volume at `/data`; `/api` needs `X-Api-Key` until the dashboard login (CTI-19). Details: `cloud/README.md`.
+**Hosted (27 Nov, CTI-14, done 28 Nov):** Railway project with MongoDB and the API built from GitHub (`server/Dockerfile`; project defined in `.railway/railway.ts`); raw push batches on a Railway volume at `/data`; `/api` needs `X-Api-Key` until the dashboard login (CTI-19). Details: `cloud/README.md`.
 
-**Local vs hosted:** local only. Hosting options (all-Railway, or Railway plus MongoDB Atlas) are described in `cloud/README.md` and the project log (23 Oct) but not started; no account is created without Imran's approval.
+**Local vs hosted (28 Nov):** hosted on Railway for real runs; the same code still runs locally (MongoDB in Docker) for development and tests. The local dashboard can show the hosted data through its dev proxy (`dashboard/vite.config.ts`, `RUNPOD_API` and `RUNPOD_API_KEY` in the git-ignored `dashboard/.env.local`, so the key never reaches the browser). (Until 27 Nov: local only.)
 
 ## 3. Decisions with reasons
 
@@ -194,7 +202,8 @@ None are saved yet. Worth capturing from `http://localhost:5173` in both themes:
 - **RQ4:** more explanations on real runs, with ratings; possibly a paid model for comparison.
 - **Chat assistant:** free-typed questions not built (kickoff item 6); deferred to keep RQ4 comparable.
 - **Privacy decisions (Imran):** whether any run data is published with the code link; whether free models (which may log prompts) are acceptable for the final evaluation.
-- **Hosting:** not started; HTTPS for the pod and a dashboard login would be needed first.
+- **Hosting:** live on Railway since 27 Nov (CTI-14). Still open: dashboard login and a hosted dashboard (CTI-19); the API key exposed in a chat on 28 Nov to be rotated (Imran).
+- **Streaming, still to show:** a streamed run with metrics compared against the local exports (CTI-18 acceptance 2, on the first laced-in run, CTI-21).
 - **Housekeeping:** the old invented sample run (`RUN0999`) is still in the database (kept on Imran's instruction); accessibility and performance audit not done; repo not pushed.
 
 ## 7. Source index (read these in full)
@@ -207,15 +216,19 @@ None are saved yet. Worth capturing from `http://localhost:5173` in both themes:
 | `running-pod/server/app/config.py` | Settings: limits (200 MB), grouping window, pipeline mode, pod feet, OpenRouter model and timeout |
 | `running-pod/server/app/db.py` | MongoDB connection, collections and indexes |
 | `running-pod/server/app/podfile.py` | Pod file header parser (v1 to v3) |
-| `running-pod/server/app/services.py` | Run grouping, background processing, RQ5 timings |
+| `running-pod/server/app/services.py` | Run grouping for uploads, background processing, RQ5 timings, shared explanation call |
+| `running-pod/server/app/streams.py` | (28 Nov) Streamed runs: recording end, assembly into the export layout, grouping by time overlap, processing, regroup; completeness per recording |
+| `running-pod/server/app/routes/ingest.py` | (27 Nov) `POST /ingest`: phone keys, gzip storage, per-batch log |
+| `running-pod/server/app/routes/streams.py` | (28 Nov) List recordings, sweep now, regroup |
+| `running-pod/server/Dockerfile`, `running-pod/.railway/railway.ts` | (27 Nov) Container and Railway project as code |
 | `running-pod/server/app/roles.py` | (26 Nov) Phone roles (left, right, HR) and how each becomes a Pipeline input; foot or shin placement |
 | `running-pod/server/app/pipeline.py` | Adapter to `analyse_run`, run notes, contract check, fixture mode |
 | `running-pod/server/app/llm.py` | System prompt (`explain-v0.3`), preset questions, `llm_input`-only view, number checker, OpenRouter call |
 | `running-pod/server/app/routes/upload.py` | Pod upload endpoint and RQ5 event logging |
 | `running-pod/server/app/routes/runs.py` | Runs, RPE, notes, HR upload, file moves, card summaries, eval summary |
 | `running-pod/server/app/routes/explain.py` | Explanation and rating endpoints |
-| `running-pod/server/app/routes/evaluation.py` | RQ3 to RQ5 tables and CSV exports |
-| `running-pod/server/tests/test_api.py` | 21 tests: what is checked and how |
+| `running-pod/server/app/routes/evaluation.py` | RQ3 to RQ5 tables and CSV exports (28 Nov: `rq5_push_sessions`, `rq5_push_batches`, `rq5_streams`) |
+| `running-pod/server/tests/test_api.py`, `test_streams.py` | 39 tests (28 Nov): uploads, roles, ingest, keys, streamed runs (lost, late and resent batches, restart, regroup) |
 | `running-pod/server/.env.example` | Settings template (no secrets); never read or quote `server/.env` |
 | `running-pod/server/docker-compose.yml` | MongoDB 7 container bound to 127.0.0.1 |
 | `running-pod/dashboard/src/pages/Home.tsx`, `RunsList.tsx`, `RunPage.tsx`, `Evaluation.tsx`, `SystemLog.tsx` | The five pages |
@@ -224,10 +237,10 @@ None are saved yet. Worth capturing from `http://localhost:5173` in both themes:
 | `running-pod/dashboard/src/contract.ts` | Contract helpers and plain-English caveat texts |
 | `running-pod/docs/contracts/upload.md` | Upload protocol v0.2, why HTTP, TCP/IP layers, RQ5 log fields, security, change log |
 | `running-pod/docs/contracts/analysis-output.md` | Analysis contract v0.1, especially section 5 (`llm_input`) and section 9 (run notes) |
-| `running-pod/cloud/README.md` | Hosting options, not started |
+| `running-pod/cloud/README.md` | Railway set-up, resources, limits, storage per run, why Hobby came early (27 Nov) |
 | `running-pod/docs/setup-guide.html` | Pod bench setup guide (Firmware thread, 6 Nov); context for the upload path |
 | `running-pod/docs/decisions.md` | App decisions A1 to A9 |
-| `running-pod/docs/worklog.md` | App sections: 13 Nov ("Upload contract, server, dashboard", "Dashboard redesign", "Dashboard restyle"), 14 Nov ("App aligned", "App: Evaluation page"), 15 Nov ("App: server and upload contract matched to pod_logger v0.2") |
+| `running-pod/docs/worklog.md` | App sections: 26 to 28 Nov (CTI-6, CTI-7, CTI-14, CTI-18: payload format, deploy failure, live tests, grouping fix, mobile-data stalls); 13 Nov ("Upload contract, server, dashboard", "Dashboard redesign", "Dashboard restyle"), 14 Nov ("App aligned", "App: Evaluation page"), 15 Nov ("App: server and upload contract matched to pod_logger v0.2") |
 | `Cowork OS/Masters/Modules/Sensing and IoT/Project/00-project-log.md` | Rows written by this thread: Decisions 13 Nov (App stack and upload contract); Tests 13 Nov (App server and dashboard), 14 Nov (end-to-end import), 14 Nov (Evaluation page); also "Cloud store and software architecture" (23 Oct) |
 | `Cowork OS/Masters/Modules/Sensing and IoT/HANDOVER.md` | Log lines from this thread, 13 to 17 Nov |
 
