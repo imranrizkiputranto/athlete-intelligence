@@ -42,10 +42,13 @@ Raw 500 Hz samples never go into MongoDB. No time series collection for now: the
 | POST | `/api/runs/{id}/hr` | Sensor Logger export zip (or a lone HR CSV), up to 200 MB |
 | PATCH | `/api/files/{file_id}` | Move a file to another run (`{"run_id": "..."}` or `"new"`) |
 | POST | `/api/runs/{id}/process` | Re-run the Pipeline |
+| DELETE | `/api/runs/{id}` | Remove a run and its records (e.g. a test recording); raw files stay on disk |
+| GET | `/api/streams` | Streamed phone recordings: status, run, completeness (CTI-18) |
+| POST | `/api/streams/sweep` | Handle ended recordings now instead of waiting for the background sweep |
 | POST | `/api/runs/{id}/explanations` | LLM explanation (OpenRouter), stored with prompt, model, response, usage, cost, latency, number check |
 | PATCH | `/api/explanations/{id}` | Runner's usefulness rating 1 to 5 (RQ4) |
 | GET | `/api/eval/uploads`, `/api/eval/runs` | Upload log and per-run timings (RQ5) |
-| GET | `/api/eval/tables/{name}`, `/api/eval/tables/{name}.csv` | Evaluation tables as JSON or CSV: `rq3_runs`, `rq4_models`, `rq4_explanations`, `rq5_uploads`, `rq5_runs`, `rq5_push_sessions`, `rq5_push_batches` |
+| GET | `/api/eval/tables/{name}`, `/api/eval/tables/{name}.csv` | Evaluation tables as JSON or CSV: `rq3_runs`, `rq4_models`, `rq4_explanations`, `rq5_uploads`, `rq5_runs`, `rq5_push_sessions`, `rq5_push_batches`, `rq5_streams` |
 
 ## Pipeline hook
 
@@ -69,7 +72,7 @@ Only the analysis's `llm_input` block is sent (the Pipeline's findings, the metr
 - **Stored:** the body as received, gzip-compressed, at `DATA_DIR/raw/push/<deviceId>/<sessionId>/<messageId>.json.gz`. A resent message is kept beside the first.
 - **Logged** (MongoDB `ingest_batches`, one row per batch, RQ5): phone name, device and session IDs, `messageId`, arrival time, samples, samples and time span per sensor, first and last sample time (ns), raw and gzip bytes, receive time (request start to body complete, as seen by the server behind Railway's proxy), server time (decode, gzip, write, log), and whether it was Sensor Logger's test-button batch.
 - **Check a recording** (RQ5): `GET /api/eval/tables/rq5_push_sessions` (add `.csv` for a file) gives one row per phone recording: batches, first and last `messageId`, missing messages, gaps over 2 s, samples, the rate of each sensor over the recording (so a lost batch lowers it), MB raw and gzip, MB per minute, median receive and server time, and an indicative delay (phone and server clocks are not synchronised). `rq5_push_batches` lists every batch. On Railway these need the `X-Api-Key` header.
-- Not yet: grouping the three phones into a run and running the Pipeline (CTI-18).
+- Grouping the three phones into a run and running the Pipeline: next section (CTI-18).
 
 Test with curl:
 
@@ -77,6 +80,31 @@ Test with curl:
 curl -X POST https://<host>/ingest -H "Authorization: <key>" -H "Content-Type: application/json" \
   -d '{"messageId":0,"sessionId":"s1","deviceId":"d1","payload":[{"name":"test","time":0,"values":[]}]}'
 ```
+
+## Streamed runs (CTI-18)
+
+Batches become a processed run with no manual step (`app/streams.py`):
+
+```
+three phones --1 s batches--> POST /ingest --> raw/push/<device>/<session>/<msg>.json.gz
+                                           \-> ingest_batches (one row per batch)
+background sweep, every STREAM_SWEEP_S (30 s)
+  recording = (key name, deviceId, sessionId); ended when no batch for STREAM_END_AFTER_S (120 s)
+  key name not left/right/hr  -> streams.status "ignored" (stored, logged, not processed)
+  assemble  -> DATA_DIR/streams/<device>/<session>/  Accelerometer.csv, Gravity.csv, Gyroscope.csv,
+               bluetooth-data-hrs-<id>.csv, Metadata.csv  (Sensor Logger export layout)
+  group     -> run within GROUP_WINDOW_S (10 min) with that role free, else a new run
+  attach    -> hr_files row with the role (left/right = feet, hr = HR phone; app/roles.py)
+  process   -> once no other recording in the window is still open: process_run, then the
+               LLM explanation (if OPENROUTER_API_KEY is set)
+```
+
+- **Roles:** the name before the colon in `PHONE_KEYS` is the phone's role, so no separate device registry is needed. A foot phone is assumed on the foot (move it to the shin on the Data tab if not).
+- **Assembly:** batches in `messageId` order, resent messages dropped, samples sorted by time and de-duplicated per sensor. Sensor Logger sends no end-of-recording field, so the end is the 2 min silence. Location samples, if sent, stay only in the raw batches.
+- **Completeness** (MongoDB `streams`, table `rq5_streams`): batches, missing messages and their IDs, loss %, resends, out-of-order arrivals, samples and rate per sensor, sample gaps (longer than 0.5 s or 3 × the usual interval), median and maximum delay, stream end to processed result (includes the 2 min wait).
+- **Late batches:** if more batches arrive for a recording already assembled (a phone that reconnects), the next sweep rebuilds it and re-analyses the run.
+- **Deleting a test run** (`DELETE /api/runs/{id}`) marks its recordings deleted; the sweep does not bring them back.
+- **Check:** replaying the 24 Nov steady run's three exports as 1,736 one-second batches per phone and assembling them gave all 40 metrics identical to the Pipeline run on the original exports (28 Nov).
 
 ## Hosting (Railway, CTI-14)
 

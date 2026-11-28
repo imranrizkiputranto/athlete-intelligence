@@ -11,6 +11,7 @@ import zlib
 os.environ["MONGO_DB"] = "runpod_test"
 os.environ["POD_KEYS"] = "pod1:key-one,pod2:key-two"
 os.environ["PIPELINE_MODE"] = "fixture"
+os.environ["STREAM_SWEEP_S"] = "0"  # no background sweep; test_streams.py calls it
 os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="runpod-test-")
 
 import pytest  # noqa: E402

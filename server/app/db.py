@@ -8,6 +8,7 @@ Collections:
   explanations   LLM explanations with prompt, model, response, cost, time, number check
   upload_events  every upload attempt, including failures (RQ5)
   ingest_batches one per streamed Sensor Logger batch (CTI-14)
+  streams        one per phone recording from those batches: status, run, completeness (CTI-18)
 """
 
 import logging
@@ -46,6 +47,7 @@ async def _create_indexes(db: AsyncDatabase) -> None:
     await db.ingest_batches.create_index([("device_id", ASCENDING), ("session_id", ASCENDING),
                                           ("message_id", ASCENDING)])
     await db.ingest_batches.create_index([("received_at", DESCENDING)])
+    await db.streams.create_index([("status", ASCENDING)])
 
 
 async def close() -> None:

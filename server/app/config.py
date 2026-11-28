@@ -24,6 +24,16 @@ class Settings(BaseSettings):
     max_hr_bytes: int = 200 * 1024 * 1024  # a Sensor Logger export zip is 62 MB or more
     group_window_s: int = 600  # files starting within ±10 min join one run
 
+    # Streamed runs (CTI-18, app/streams.py). A recording has ended when no batch has come for
+    # stream_end_after_s (Sensor Logger sends no end marker). stream_sweep_s 0 turns the sweep off.
+    stream_end_after_s: int = 120
+    stream_sweep_s: int = 30
+    stream_lookback_h: int = 48  # recordings older than this are not looked at again
+    stream_gap_s: float = 0.5  # a sample gap longer than this (or 3 x the usual interval) counts as a gap
+    stream_auto_explain: bool = True  # ask the LLM once a streamed run is processed (needs OPENROUTER_API_KEY)
+    stream_platform: str = "ios"  # all three phones are iPhones; the Pipeline flips iOS acceleration signs
+    stream_timezone: str = "Europe/London"
+
     pipeline_mode: str = "runpod"  # runpod | fixture (tests)
     # Foot per pod when the file header has none (format v2): pod-data-file.md, pod1 = right, pod2 = left
     pod_feet: str = "pod1:R,pod2:L"

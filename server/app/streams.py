@@ -1,0 +1,303 @@
+"""Streamed runs (CTI-18): Sensor Logger HTTP Push batches become a processed run, no manual step.
+
+    phones --POST /ingest--> raw/push/<device>/<session>/<messageId>.json.gz + ingest_batches row
+        |
+    sweep (every STREAM_SWEEP_S, default 30 s)
+        a phone's recording = (phone key, deviceId, sessionId); it has ended when no batch has
+        arrived for STREAM_END_AFTER_S (default 120 s). Sensor Logger sends no end marker.
+        |
+    assemble: batches in messageId order, resends dropped, samples sorted by time, written in
+        the Sensor Logger export layout (one CSV per sensor + Metadata.csv) to
+        DATA_DIR/streams/<device>/<session>/, so the Pipeline reads it like an exported folder
+        |
+    group: the phone's key name is its role (left, right, hr; app/roles.py). The recording joins
+        a run that started within GROUP_WINDOW_S and has that role free (services.assign_run),
+        else a new run. Keys with any other name are stored but not processed.
+        |
+    process: once no other recording in the same window is still open, process_run (feet as
+        pod_files, HR as hr_files), then the LLM explanation if OpenRouter is configured.
+
+Completeness per recording (RQ5: batches, missing messages, resends, out of order, gaps per
+sensor, delay) is stored on the `streams` document and exported as the rq5_streams table.
+Location samples, if a phone sends any, are kept in the raw batches only and never written to
+the assembled export (the Pipeline does not use them).
+"""
+
+import asyncio
+import gzip
+import json
+import logging
+import re
+import shutil
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from starlette.concurrency import run_in_threadpool
+
+from .config import settings
+from .db import get_db, new_id, now
+from .roles import ROLES
+from .services import assign_run, explain_run, process_run
+
+log = logging.getLogger("runpod")
+_lock = asyncio.Lock()
+
+# Push names are lower case; the export's file names are not (worklog 26 Nov, 24 Nov export).
+EXPORT_NAMES = {
+    "accelerometer": "Accelerometer", "accelerometeruncalibrated": "AccelerometerUncalibrated",
+    "gravity": "Gravity", "gyroscope": "Gyroscope", "gyroscopeuncalibrated": "GyroscopeUncalibrated",
+    "magnetometer": "Magnetometer", "magnetometeruncalibrated": "MagnetometerUncalibrated",
+    "orientation": "Orientation", "pedometer": "Pedometer", "activity": "Activity",
+    "heartrate": "HeartRate", "barometer": "Barometer", "battery": "Battery",
+}
+NOT_WRITTEN = {"location", "test"}
+SAFE_FILE = re.compile(r"[^A-Za-z0-9_-]")
+HR_KEY = re.compile(r"heart.?rate|bpm", re.I)
+
+
+def _export_name(name: str, values: dict) -> tuple[str, str | None]:
+    """(CSV file stem, value key to rename to heartRate_bpm or None) for a push sensor name.
+
+    A Bluetooth heart-rate strap becomes bluetooth-data-hrs-<id>.csv with heartRate_bpm, as in an
+    export. Its push name has not been seen yet (first strap push on 28 Nov), so any non-watch
+    stream carrying a heart-rate value is treated as the strap."""
+    low = name.lower()
+    hr_key = next((k for k in values if HR_KEY.search(k)), None)
+    if hr_key and low != "heartrate":
+        dev = re.sub(r"^bluetooth(-data)?(-hrs)?[-_]?", "", name, flags=re.I) or "stream"
+        return f"bluetooth-data-hrs-{SAFE_FILE.sub('', dev)[:64] or 'stream'}", hr_key
+    return EXPORT_NAMES.get(low) or SAFE_FILE.sub("", name.title())[:64] or "Unknown", None
+
+
+def _local_time(t0_ns: int) -> tuple[str, str]:
+    """Recording time as the export writes it (YYYY-MM-DD_HH-MM-SS, local) and the zone name."""
+    from zoneinfo import ZoneInfo
+
+    try:
+        tz, name = ZoneInfo(settings.stream_timezone), settings.stream_timezone
+    except Exception:  # no tz database in the image: fall back to UTC and say so
+        tz, name = timezone.utc, "UTC"
+    return datetime.fromtimestamp(t0_ns / 1e9, tz).strftime("%Y-%m-%d_%H-%M-%S"), name
+
+
+def assemble(batches: list[dict], folder: Path, *, phone: str, device: str) -> dict:
+    """Rebuild one phone's recording from its stored batches (ingest_batches rows, any order).
+
+    Writes the export into `folder` (replacing it) and returns the completeness record."""
+    order = sorted(batches, key=lambda b: (b.get("message_id") is None, b.get("message_id") or 0, b["received_at"]))
+    seen: set[int] = set()
+    duplicates = 0
+    samples: dict[str, dict[int, dict]] = {}
+    for b in order:
+        mid = b.get("message_id")
+        if mid is not None and mid in seen:
+            duplicates += 1  # a resend: the first copy is kept
+            continue
+        if mid is not None:
+            seen.add(mid)
+        body = json.loads(gzip.decompress(Path(b["path"]).read_bytes()))
+        for s in body.get("payload") or []:
+            if not isinstance(s, dict) or not isinstance(s.get("time"), (int, float)):
+                continue
+            name = str(s.get("name", ""))
+            if name.lower() in NOT_WRITTEN or not isinstance(s.get("values"), dict):
+                continue
+            samples.setdefault(name, {}).setdefault(int(s["time"]), s["values"])  # same time twice: keep first
+
+    # Messages arriving after a later one (by arrival time), and missing message numbers.
+    out_of_order, top = 0, -1
+    for b in sorted(batches, key=lambda b: b["received_at"]):
+        mid = b.get("message_id")
+        if mid is None:
+            continue
+        if mid < top:
+            out_of_order += 1
+        top = max(top, mid)
+    ids = sorted(seen)
+    missing = sorted(set(range(ids[0], ids[-1] + 1)) - seen) if ids else []
+    expected = (ids[-1] - ids[0] + 1) if ids else 0
+
+    if not samples:
+        raise ValueError("no samples in this recording")
+    t0_ns = min(min(v) for v in samples.values())
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir(parents=True)
+
+    sensors_out: dict[str, dict] = {}
+    names, rates = [], []
+    for name, by_time in sorted(samples.items()):
+        times = np.array(sorted(by_time), dtype=np.int64)
+        stem, hr_key = _export_name(name, next(iter(by_time.values())))
+        rows = pd.DataFrame.from_records([by_time[t] for t in times])
+        if hr_key:
+            rows = rows.rename(columns={hr_key: "heartRate_bpm"})
+        rows.insert(0, "seconds_elapsed", (times - t0_ns) / 1e9)
+        rows.insert(0, "time", times)
+        rows.to_csv(folder / f"{stem}.csv", index=False)
+
+        dt = np.diff(times) / 1e9
+        med = float(np.median(dt)) if len(dt) else None
+        gap_s = max(settings.stream_gap_s, 3 * med) if med else settings.stream_gap_s
+        gaps = dt[dt > gap_s]
+        span = (times[-1] - times[0]) / 1e9
+        sensors_out[SAFE_FILE.sub("_", name)[:40]] = {
+            "file": f"{stem}.csv", "samples": int(len(times)),
+            "rate_hz": round((len(times) - 1) / span, 2) if span > 0 else None,
+            "gaps": int(len(gaps)), "gap_total_s": round(float(gaps.sum()), 2),
+            "longest_gap_s": round(float(gaps.max()), 2) if len(gaps) else 0.0,
+            "first_ns": int(times[0]), "last_ns": int(times[-1]),
+        }
+        if not stem.startswith("bluetooth-"):
+            names.append(stem)
+            rates.append(f"{med * 1000:.0f}" if med else "")
+
+    # The Pipeline joins Accelerometer, Gravity and Gyroscope on identical timestamps (exports and
+    # the 26 Nov push share them); report the share that matches, in case a phone does otherwise.
+    acc = set(samples.get("accelerometer", {}))
+    matched = {n: round(100 * len(acc & set(samples[n])) / len(samples[n]), 1)
+               for n in ("gravity", "gyroscope") if n in samples and acc}
+
+    local, zone = _local_time(t0_ns)
+    pd.DataFrame([{
+        "version": 3, "device name": f"iPhone ({phone} phone, streamed)", "recording epoch time": t0_ns // 1_000_000,
+        "recording time": local, "recording timezone": zone, "platform": settings.stream_platform,
+        "appVersion": "http-push", "device id": device, "sensors": "|".join(names),
+        "sampleRateMs": "|".join(rates), "standardisation": "false", "platform version": "unknown",
+    }]).to_csv(folder / "Metadata.csv", index=False)
+
+    delays = [(b["received_at"].timestamp() - b["last_sample_ns"] / 1e9) for b in batches
+              if b.get("last_sample_ns") and b.get("received_at")]
+    end_ns = max(v["last_ns"] for v in sensors_out.values())
+    return {
+        "batches": len(seen), "batches_logged": len(batches), "duplicates": duplicates, "out_of_order": out_of_order,
+        "message_first": ids[0] if ids else None, "message_last": ids[-1] if ids else None,
+        "missing_messages": len(missing), "missing_message_ids": missing[:50],
+        "loss_pct": round(100 * len(missing) / expected, 2) if expected else None,
+        "samples": sum(v["samples"] for v in sensors_out.values()), "sensors": sensors_out,
+        "start_ns": int(t0_ns), "end_ns": int(end_ns), "span_s": round((end_ns - t0_ns) / 1e9, 1),
+        "median_delay_s": round(float(np.median(delays)), 3) if delays else None,
+        "max_delay_s": round(float(max(delays)), 3) if delays else None,
+        "timestamps_matching_accelerometer_pct": matched,
+        "bytes": sum(p.stat().st_size for p in folder.iterdir()),
+    }
+
+
+async def _groups(since: datetime) -> list[dict]:
+    pipeline = [
+        {"$match": {"result": "saved", "test": False, "received_at": {"$gte": since}}},
+        {"$group": {"_id": {"phone": "$phone", "device": "$device_id", "session": "$session_id"},
+                    "n": {"$sum": 1}, "first_at": {"$min": "$received_at"}, "last_at": {"$max": "$received_at"},
+                    "t0": {"$min": "$first_sample_ns"}, "t1": {"$max": "$last_sample_ns"}}},
+    ]
+    return await (await get_db().ingest_batches.aggregate(pipeline)).to_list(None)
+
+
+def _in_window(t0_ns: int | None, start_unix: int | None) -> bool:
+    if not t0_ns or not start_unix:
+        return False
+    return abs(t0_ns / 1e9 - start_unix) <= settings.group_window_s
+
+
+async def sweep(at: datetime | None = None) -> dict:
+    """Assemble every recording that has ended, attach it to a run, process the runs it completes."""
+    async with _lock:
+        return await _sweep(at or now())
+
+
+async def _sweep(at: datetime) -> dict:
+    db = get_db()
+    cutoff = at - timedelta(seconds=settings.stream_end_after_s)
+    report = {"assembled": [], "open": 0, "ignored": [], "failed": [], "processed": [], "waiting": []}
+    touched: set[str] = set()
+    for g in await _groups(at - timedelta(hours=settings.stream_lookback_h)):
+        phone, device, session = g["_id"]["phone"], g["_id"]["device"], g["_id"]["session"]
+        sid = f"st_{device}_{session}"
+        doc = await db.streams.find_one({"_id": sid})
+        base = {"phone": phone, "device_id": device, "session_id": session, "batches_logged": g["n"],
+                "first_received_at": g["first_at"], "last_received_at": g["last_at"],
+                "start_ns": g["t0"], "end_ns": g["t1"]}
+        if doc and doc.get("status") == "deleted":
+            continue  # its run was deleted on purpose (DELETE /api/runs/{id})
+        if doc and doc.get("status") != "open" and doc.get("batches_logged") == g["n"]:
+            continue  # nothing new since it was handled
+        if g["last_at"] > cutoff:
+            report["open"] += 1
+            await db.streams.update_one({"_id": sid}, {"$set": {**base, "status": "open", "updated_at": at},
+                                                       "$setOnInsert": {"created_at": at}}, upsert=True)
+            continue
+        if phone not in ROLES or "unknown" in (device, session):
+            reason = (f"key name {phone!r} is not a role ({', '.join(ROLES)})" if phone not in ROLES
+                      else "batch has no deviceId or sessionId")
+            log.warning("stream %s not processed: %s", sid, reason)
+            report["ignored"].append(sid)
+            await db.streams.update_one({"_id": sid}, {"$set": {**base, "status": "ignored", "reason": reason,
+                                                                "updated_at": at},
+                                                       "$setOnInsert": {"created_at": at}}, upsert=True)
+            continue
+
+        batches = await db.ingest_batches.find(
+            {"result": "saved", "test": False, "phone": phone, "device_id": device, "session_id": session},
+            {"message_id": 1, "received_at": 1, "path": 1, "last_sample_ns": 1}).to_list(None)
+        folder = settings.data_dir / "streams" / device / session
+        try:
+            comp = await run_in_threadpool(assemble, batches, folder, phone=phone, device=device)
+        except Exception as e:
+            log.exception("could not assemble stream %s", sid)
+            report["failed"].append(sid)
+            await db.streams.update_one({"_id": sid}, {"$set": {**base, "status": "failed", "updated_at": at,
+                                                                "error": f"{type(e).__name__}: {e}"},
+                                                       "$setOnInsert": {"created_at": at}}, upsert=True)
+            continue
+
+        start_unix = comp["start_ns"] // 1_000_000_000
+        # Re-assembled (late batches): keep the run its file is in now, even if moved on the dashboard.
+        prev = (await db.hr_files.find_one({"_id": doc["file_id"]}, {"run_id": 1})
+                if doc and doc.get("file_id") else None)
+        run_id = (prev or {}).get("run_id")
+        if not run_id or not await db.runs.find_one({"_id": run_id}, {"_id": 1}):
+            run_id = await assign_run(start_unix, role=phone)
+        file_id = (doc or {}).get("file_id") or new_id("hr")
+        await db.hr_files.replace_one({"_id": file_id}, {
+            "_id": file_id, "run_id": run_id, "role": phone, "mount": "foot" if phone != "hr" else None,
+            "source": "stream", "stream_id": sid, "original_name": f"streamed {phone} phone ({session[:8]})",
+            "stored_name": folder.name, "path": str(folder), "bytes": comp["bytes"], "uploaded_at": at,
+        }, upsert=True)
+        await db.runs.update_one({"_id": run_id}, {"$set": {"streamed": True, "status": "received"},
+                                                   "$max": {"last_upload_at": g["last_at"]}})
+        await db.streams.update_one({"_id": sid}, {"$set": {
+            **base, "status": "assembled", "run_id": run_id, "file_id": file_id, "folder": str(folder),
+            "completeness": comp, "assembled_at": now(), "updated_at": at, "error": None},
+            "$setOnInsert": {"created_at": at}}, upsert=True)
+        log.info("stream %s (%s) assembled into %s: %d batches, %d missing", sid, phone, run_id,
+                 comp["batches"], comp["missing_messages"])
+        report["assembled"].append(sid)
+        touched.add(run_id)
+
+    for run_id in sorted(touched):
+        run = await db.runs.find_one({"_id": run_id})
+        still_open = [s async for s in db.streams.find({"status": "open", "phone": {"$in": list(ROLES)}})
+                      if _in_window(s.get("start_ns"), run.get("start_unix"))]
+        if still_open:  # another phone of this run is still sending: process once, when it ends
+            report["waiting"].append(run_id)
+            continue
+        await process_run(run_id)
+        report["processed"].append(run_id)
+        if settings.stream_auto_explain and settings.openrouter_api_key:
+            try:
+                await explain_run(run_id)
+            except Exception:  # the run is processed; the explanation can be asked for on the dashboard
+                log.warning("automatic explanation failed for %s", run_id, exc_info=True)
+    return report
+
+
+async def run_forever() -> None:
+    """Background sweep, started with the app (main.py) when STREAM_SWEEP_S > 0."""
+    while True:
+        try:
+            await sweep()
+        except Exception:
+            log.exception("stream sweep failed")
+        await asyncio.sleep(settings.stream_sweep_s)

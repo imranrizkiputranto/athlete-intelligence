@@ -27,16 +27,46 @@ async def new_run(start_unix: int | None = None) -> str:
     return run_id
 
 
-async def assign_run(start_unix: int) -> str:
-    """Join a run whose files started within the grouping window, else create one."""
+async def assign_run(start_unix: int, role: str | None = None) -> str:
+    """Join a run whose files started within the grouping window, else create one.
+
+    With a phone role (streamed runs, CTI-18), only a run whose slot for that role is still free
+    is joined, so a second recording from the same phone never replaces the first."""
     if start_unix:
+        db = get_db()
         w = settings.group_window_s
-        r = await get_db().runs.find_one(
-            {"start_unix": {"$gte": start_unix - w, "$lte": start_unix + w}}, sort=[("start_unix", 1)]
-        )
-        if r:
-            return r["_id"]
+        async for r in db.runs.find({"start_unix": {"$gte": start_unix - w, "$lte": start_unix + w}}).sort(
+                "start_unix", 1):
+            if role is None:
+                return r["_id"]
+            # No role on a phone file means the HR phone (roles.role_of); role None matches a missing field.
+            roles = [role, None] if role == "hr" else [role]
+            if not await db.hr_files.find_one({"run_id": r["_id"], "role": {"$in": roles}}, {"_id": 1}):
+                return r["_id"]
     return await new_run(start_unix)
+
+
+async def explain_run(run_id: str, question_id: str = "explain") -> dict:
+    """Ask the LLM about the run's current analysis and store the answer (or the failure)."""
+    from . import llm
+
+    db = get_db()
+    run = await db.runs.find_one({"_id": run_id})
+    if run is None or not run.get("analysis_id"):
+        raise llm.NoLlmInput("run has no analysis yet")
+    analysis = await db.analyses.find_one({"_id": run["analysis_id"]})
+    try:
+        result = await llm.explain(analysis["analysis"], question_id)
+    except (llm.LlmNotConfigured, llm.NoLlmInput):
+        raise
+    except Exception as e:
+        await db.explanations.insert_one({"_id": new_id("exp"), "run_id": run_id, "analysis_id": run["analysis_id"],
+                                          "created_at": now(), "question_id": question_id, "error": str(e)[:1000]})
+        raise
+    doc = {"_id": new_id("exp"), "run_id": run_id, "analysis_id": run["analysis_id"], "created_at": now(),
+           "rating": None, **result}
+    await db.explanations.insert_one(doc)
+    return doc
 
 
 async def _inputs(db, run_id: str) -> tuple[dict | None, list[dict], list[dict], tuple]:

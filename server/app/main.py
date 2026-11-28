@@ -6,6 +6,7 @@ Run from server/:
 Pods upload to /upload/... (docs/contracts/upload.md); the dashboard uses /api/...
 """
 
+import asyncio
 import hmac
 import logging
 from contextlib import asynccontextmanager
@@ -14,9 +15,10 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from . import db
+from . import db, streams
 from .config import settings
 from .routes import evaluation, explain, ingest, runs, upload
+from .routes import streams as stream_routes
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -24,7 +26,10 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.connect()
+    sweeper = asyncio.create_task(streams.run_forever()) if settings.stream_sweep_s > 0 else None
     yield
+    if sweeper:
+        sweeper.cancel()
     await db.close()
 
 
@@ -46,6 +51,7 @@ app.include_router(ingest.router)
 app.include_router(runs.router, prefix="/api")
 app.include_router(explain.router, prefix="/api")
 app.include_router(evaluation.router, prefix="/api")
+app.include_router(stream_routes.router, prefix="/api")
 
 
 @app.get("/")

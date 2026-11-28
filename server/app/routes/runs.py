@@ -341,3 +341,18 @@ async def eval_runs():
               "analysis_source": 1, "error": 1}
     docs = await get_db().runs.find({}, fields).sort("created_at", -1).to_list(None)
     return [out(d) for d in docs]
+
+
+@router.delete("/runs/{run_id}")
+async def delete_run(run_id: str):
+    """Remove a run and its records (files, analyses, explanations), e.g. a test recording.
+    Raw files stay on disk. A streamed recording in it is marked deleted, so the sweep does not
+    bring it back."""
+    db = get_db()
+    await _run_or_404(run_id)
+    removed = {}
+    for name in ("pod_files", "hr_files", "analyses", "explanations"):
+        removed[name] = (await db[name].delete_many({"run_id": run_id})).deleted_count
+    await db.streams.update_many({"run_id": run_id}, {"$set": {"status": "deleted", "updated_at": now()}})
+    await db.runs.delete_one({"_id": run_id})
+    return {"ok": True, "removed": removed}

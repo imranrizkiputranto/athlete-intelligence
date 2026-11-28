@@ -4,7 +4,7 @@
     GET /api/eval/tables/{name}.csv    the same rows as a CSV download
 
 Names: rq3_runs, rq4_models, rq4_explanations, rq5_uploads, rq5_runs, rq5_push_sessions,
-rq5_push_batches.
+rq5_push_batches, rq5_streams.
 Every value is copied from a stored analysis, explanation or log entry; the only arithmetic
 is counting, summing and taking medians across rows. Descriptive only (RQ3: no significance
 testing with 3 to 5 runs, project log S2).
@@ -251,9 +251,39 @@ async def rq5_push_sessions() -> list[dict]:
     return rows
 
 
+async def rq5_streams() -> list[dict]:
+    """RQ5, streamed runs (CTI-18): one row per phone recording as assembled into a run: what
+    arrived, what was lost, sample gaps per sensor, delay, and stream end to processed result."""
+    db = get_db()
+    docs = await db.streams.find().sort("first_received_at", 1).to_list(None)
+    runs = {r["_id"]: r async for r in db.runs.find({"_id": {"$in": [d.get("run_id") for d in docs]}},
+                                                     {"status": 1, "upload_to_processed_s": 1})}
+    rows = []
+    for d in docs:
+        c = d.get("completeness") or {}
+        sensors = c.get("sensors") or {}
+        run = runs.get(d.get("run_id")) or {}
+        rows.append({
+            "stream_id": d["_id"], "phone": d.get("phone"), "status": d.get("status"), "run_id": d.get("run_id"),
+            "run_status": run.get("status"), "first_received_at": _iso(d.get("first_received_at")),
+            "last_received_at": _iso(d.get("last_received_at")), "span_s": c.get("span_s"),
+            "batches": c.get("batches"), "missing_messages": c.get("missing_messages"), "loss_pct": c.get("loss_pct"),
+            "duplicates": c.get("duplicates"), "out_of_order": c.get("out_of_order"), "samples": c.get("samples"),
+            "sensors": ", ".join(f"{n} {v.get('rate_hz')}/s" for n, v in sensors.items()) or None,
+            "sample_gaps": sum(v.get("gaps") or 0 for v in sensors.values()) if sensors else None,
+            "sample_gap_total_s": (round(sum(v.get("gap_total_s") or 0 for v in sensors.values()), 2)
+                                   if sensors else None),
+            "median_delay_s": c.get("median_delay_s"), "max_delay_s": c.get("max_delay_s"),
+            "stream_end_to_processed_s": run.get("upload_to_processed_s"),
+            "reason": d.get("reason") or (d.get("error") or "")[:200] or None,
+        })
+    return rows
+
+
 TABLES = {"rq3_runs": rq3_runs, "rq4_models": rq4_models, "rq4_explanations": rq4_explanations,
           "rq5_uploads": rq5_uploads, "rq5_runs": rq5_runs,
-          "rq5_push_sessions": rq5_push_sessions, "rq5_push_batches": rq5_push_batches}
+          "rq5_push_sessions": rq5_push_sessions, "rq5_push_batches": rq5_push_batches,
+          "rq5_streams": rq5_streams}
 
 
 def to_csv(rows: list[dict]) -> str:

@@ -4,7 +4,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from .. import llm
-from ..db import get_db, new_id, now, out
+from ..db import get_db, now, out
+from ..services import explain_run
 
 router = APIRouter()
 
@@ -24,28 +25,17 @@ async def create_explanation(run_id: str, body: ExplainIn | None = None):
     question_id = (body or ExplainIn()).question_id
     if question_id not in llm.PRESET_QUESTIONS:
         raise HTTPException(400, f"unknown question_id; use one of {sorted(llm.PRESET_QUESTIONS)}")
-    db = get_db()
-    run = await db.runs.find_one({"_id": run_id})
-    if run is None:
+    if await get_db().runs.find_one({"_id": run_id}, {"_id": 1}) is None:
         raise HTTPException(404, "run not found")
-    if not run.get("analysis_id"):
-        raise HTTPException(409, "run has no analysis yet")
-    analysis = await db.analyses.find_one({"_id": run["analysis_id"]})
     try:
-        result = await llm.explain(analysis["analysis"], question_id)
+        doc = await explain_run(run_id, question_id)
     except llm.LlmNotConfigured as e:
         raise HTTPException(503, str(e)) from e
     except llm.NoLlmInput as e:
         raise HTTPException(409, str(e)) from e
     except Exception as e:
-        await db.explanations.insert_one({"_id": new_id("exp"), "run_id": run_id, "analysis_id": run["analysis_id"],
-                                          "created_at": now(), "question_id": question_id, "error": str(e)[:1000]})
         raise HTTPException(502, f"LLM call failed: {e}") from e
-    doc = {"_id": new_id("exp"), "run_id": run_id, "analysis_id": run["analysis_id"], "created_at": now(),
-           "rating": None, **result}
-    await db.explanations.insert_one(doc)
     return out(doc)
-
 
 class RatingIn(BaseModel):
     usefulness: int = Field(ge=1, le=5, description="Runner's rating, 1 not useful to 5 very useful")
