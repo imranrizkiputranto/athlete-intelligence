@@ -10,31 +10,39 @@ import type { CardSummary, EvalSummary, Metric, Run } from "../types";
 // in docs/worklog.md. Every number shown in a stat is live from the server.
 
 const STEPS = [
-  { title: "Record", tag: "500 Hz · I²C · SPI", body: "A pod on each shoe samples a 6-axis IMU 500 times a second onto a soldered 2 GB flash chip. A COROS strap records heart rate on the phone." },
-  { title: "Sync", tag: "Wi-Fi · HTTP PUT · CRC-32", body: "One button press at home uploads every unsynced run. A file only counts as synced once the server confirms its checksum." },
-  { title: "Store", tag: "FastAPI · MongoDB", body: "Raw files stay on disk. The database keeps runs, metrics, effort ratings and every upload attempt, failures included." },
-  { title: "Analyse", tag: "Python pipeline", body: "Three jumps at the start and end align both feet with heart rate. Cadence, contact time, asymmetry and heart-rate drift are compared early vs late." },
-  { title: "Explain", tag: "LLM · numbers checked", body: "Only computed metrics reach the language model. Every number in its answer is matched back against the data." },
+  { title: "Record", tag: "iPhone · Sensor Logger · 100 Hz", body: "Two iPhone 16 Pro in armbands laced to the shoes record acceleration and rotation 100 times a second. An iPhone 13 in the thigh pocket records heart rate from a COROS strap over Bluetooth." },
+  { title: "Stream", tag: "HTTPS · 1 s batches · key per phone", body: "Each phone sends its data every second over mobile data. A full copy stays on the phone as a backup." },
+  { title: "Store", tag: "Railway · FastAPI · MongoDB", body: "Every batch is stored as received and logged. When the phones go quiet for two minutes, the server rebuilds each recording and groups the three phones into one run." },
+  { title: "Analyse", tag: "Python pipeline", body: "Three jumps at the start and end align both feet with heart rate. Contact time per foot, left vs right asymmetry, cadence and heart-rate drift are compared early vs late at matched pace." },
+  { title: "Explain", tag: "LLM · numbers checked", body: "Only computed metrics reach the LLM. Every number in its answer is matched back against the data." },
   { title: "Rate", tag: "Session RPE", body: "After each run, effort from 0 to 10. RPE × minutes gives the session load the objective markers are compared with." },
 ];
 
-const CHECKS = ["Decoding 500 Hz foot data", "Aligning feet and heart rate on the jumps", "Splitting early vs late at matched pace", "Checking every number"];
+const CHECKS = ["Rebuilding each phone's stream", "Aligning feet and heart rate on the jumps", "Finding contact time at both feet", "Comparing early vs late at matched pace", "Checking every number"];
 
 const FLOW = [
-  ["Pods ×2", "ESP32-C6 · IMU · flash", "Edge"],
-  ["Wi-Fi upload", "HTTP PUT · key · CRC-32", "Transfer"],
-  ["FastAPI", "Python API", "Server"],
-  ["Storage", "Files + MongoDB", "Store"],
+  ["Phones ×3", "iPhone 16 Pro ×2 · iPhone 13 · COROS", "Sense"],
+  ["HTTP Push", "HTTPS · key per phone · 1 s", "Transfer"],
+  ["FastAPI", "Python API on Railway", "Server"],
+  ["Storage", "Volume + MongoDB", "Store"],
   ["Pipeline", "Metrics JSON", "Analyse"],
   ["LLM + dashboard", "OpenRouter · React", "Explain"],
 ];
 
 const LAYERS = [
-  ["Application", "HTTP/1.1 PUT, JSON; REST API for the dashboard", "One acknowledgement per file; MQTT would need a broker and chunking"],
-  ["Transport", "TCP", "Ordered, acknowledged delivery for 7 to 45 MB run files"],
-  ["Network", "IPv4 on the home network", "Pod and server on one LAN; HTTPS before any online hosting"],
-  ["Link / physical", "Wi-Fi 802.11, 2.4 GHz", "On the ESP32-C6; far faster than BLE for a whole run"],
-  ["On the pod", "I²C to the IMU, SPI to flash", "Soldered flash, so nothing shakes loose"],
+  ["Application", "HTTPS POST of JSON batches; REST API for the dashboard", "Sensor Logger's built-in push: one small acknowledged request per second, no broker to run"],
+  ["Transport", "TCP with TLS", "Ordered, acknowledged and encrypted delivery over mobile networks"],
+  ["Network", "IP over mobile data to a public HTTPS endpoint", "The gym has no Wi-Fi; Railway terminates HTTPS in front of the API"],
+  ["Link / physical", "Mobile data (4G or 5G); Bluetooth LE from the strap to the HR phone", "The phones already carry both radios, so the runner wears no extra hardware"],
+  ["On the phone", "Core Motion at about 100 Hz", "The highest rate iOS gives apps; the gait method was validated at 500 Hz, a stated limitation"],
+];
+
+const RQS = [
+  { id: "RQ1", q: "Can phones strapped to the feet (about 100 Hz) measure cadence and ground contact time well enough for within-run analysis?" },
+  { id: "RQ2", q: "Within a run, do contact time and left vs right asymmetry rise towards the end, and do they move with heart-rate drift?" },
+  { id: "RQ3", q: "Do the objective fatigue markers agree with how hard the runner rated the session?" },
+  { id: "RQ4", q: "Can an LLM explain the computed metrics accurately and usefully?" },
+  { id: "RQ5", q: "Does the system collect, transfer, store and process the data reliably and automatically?" },
 ];
 
 const pickChange = (ch: Metric[] | undefined) =>
@@ -174,26 +182,17 @@ export default function Home() {
 
   const ex = s?.explanations;
   const verifiedRate = ex && ex.numbers_checked ? 1 - ex.numbers_unmatched / ex.numbers_checked : null;
-  const ct = latest?.summary?.changes?.find((m) => m.id.startsWith("contact_time_ms.") && m.value != null);
-
-  const RQS = [
-    { id: "RQ1", q: "Can a low-cost foot pod measure cadence and contact time accurately enough?", value: "–", note: "validation pending" },
-    { id: "RQ2", q: "Do contact time and asymmetry rise late in a run, with heart-rate drift?", value: ct ? `${signed(ct)}${ct.unit}` : "–", note: ct ? "contact time, latest run" : "needs foot-pod runs" },
-    { id: "RQ3", q: "Do the fatigue markers agree with how hard the run felt?", value: s ? String(s.runs.total) : "–", note: "runs recorded" },
-    { id: "RQ4", q: "Can an LLM explain the metrics accurately and usefully?", value: fmtPct(verifiedRate), note: "numbers verified" },
-    { id: "RQ5", q: "Does the system collect, transfer and store data reliably?", value: fmtPct(s?.uploads.success_rate), note: "uploads accepted" },
-  ];
 
   return (
     <div className="wrap">
       {/* ---------------------------------------------------------------- hero */}
       <section className="hero" aria-labelledby="hero-title">
         <div>
-          <span className="label"><b>Running Pod</b> · Sensing and IoT · Imperial College London</span>
           <h1 id="hero-title" className="display">Measure the fade.<span className="dim">Not just the pace.</span></h1>
           <p className="lead">
-            Two foot pods and a heart-rate strap record every run. A pipeline measures how my stride changes as I tire,
-            and a language model explains it, with every number checked against the data.
+            Two phones on the feet and a heart-rate strap stream every run to the server as it happens. A pipeline
+            measures how contact time, left vs right balance and heart rate change as the runner tires, and an LLM
+            explains the result, with every number checked against the data.
           </p>
           <div className="row">
             <Link to="/runs" className="btn btn--primary">View training <Icon.arrowRight /></Link>
@@ -239,7 +238,7 @@ export default function Home() {
 
       {/* ---------------------------------------------------------------- verdict */}
       <section className="section reveal" aria-labelledby="check-title">
-        <SectionHeader n="02" label="Check a run" title="Did I fade?" dim="The data answers." id="check-title">
+        <SectionHeader n="02" label="Check a run" title="Did the stride fade?" dim="The data answers." id="check-title">
           Contact time is the steadiest fatigue marker: it rose in 17 of 20 fatigue studies with significant results (Apte et al., 2021).
         </SectionHeader>
         <Verdict run={latest} />
@@ -253,23 +252,18 @@ export default function Home() {
             <div key={r.id} className="list-row">
               <span className="rq-id">{r.id}</span>
               <p>{r.q}</p>
-              <div className="value">
-                <span className="big">{r.value}</span>
-                <span className="label">{r.note}</span>
-              </div>
             </div>
           ))}
         </div>
         <div className="row" style={{ marginTop: 24 }}>
           <Link to="/system" className="btn btn--sm">System log <Icon.arrowUpRight /></Link>
-          {ex && <span className="label">LLM: median {ex.median_latency_ms != null ? (ex.median_latency_ms / 1000).toFixed(1) : "–"} s per answer · ${ex.total_cost_usd} total</span>}
         </div>
       </section>
 
       {/* ---------------------------------------------------------------- architecture */}
       <section className="section reveal" id="architecture" aria-labelledby="arch-title">
         <SectionHeader n="04" label="Architecture" title="Every link." dim="Justified." id="arch-title">
-          Raw 500 Hz data stays local as files. Only records go in the database, and only computed metrics leave the laptop.
+          Raw batches are kept as compressed files on the server's volume; the database holds records, never raw samples. Only computed metrics are sent to the LLM.
         </SectionHeader>
         <div className="flow" role="list" aria-label="Data flow">
           {FLOW.map(([name, sub, stage]) => (
@@ -299,14 +293,14 @@ export default function Home() {
           <SectionHeader n="05" label="About" title="Built end to end." dim="Run by the builder." id="about-title" />
           <div className="stack">
             <p className="lead">
-              Running Pod is my term project for DESE71003 Sensing and Internet of Things, MSc Cleantech Innovation, Imperial College London.
-              The pods, firmware, enclosure, pipeline, server and this site were built for it, and I am the runner in the data.
+              Running Pod is a term project for DESE71003 Sensing and Internet of Things, MSc Cleantech Innovation, Imperial College London.
+              The pipeline, server, hosting and this site were built for it, and the runner in the data is the builder. Custom foot pods
+              (ESP32-C6 with an IMU) were started first and remain future work; for now, phones are the sensors.
             </p>
             <div className="card card--well stack-sm">
               <span className="label">Privacy</span>
-              <p className="small muted">Raw sensor and heart-rate files never leave the local server. Language models only see computed metrics, and free models may log what they receive: that trade-off is part of the evaluation.</p>
+              <p className="small muted">Raw sensor and heart-rate data are stored on the project's own server on Railway, behind a key per phone and an API key. The LLM only sees computed metrics, and free models may log what they receive: that trade-off is part of the evaluation.</p>
             </div>
-            <p className="label">Parts of the code were written with AI assistance; decisions and tests are recorded in the repository.</p>
           </div>
         </div>
       </section>

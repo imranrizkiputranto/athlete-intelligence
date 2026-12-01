@@ -7,7 +7,7 @@ import react from "@vitejs/plugin-react";
 //   RUNPOD_API_KEY=<API_KEY>
 // The proxy adds the key on the way out, so it never reaches the browser.
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), "RUNPOD_");
+  const env = loadEnv(mode, ".", "RUNPOD_");  // dashboard/.env.local (vite runs from dashboard/)
   const target = env.RUNPOD_API || "http://127.0.0.1:8080";
   return {
     plugins: [react()],
@@ -17,7 +17,7 @@ export default defineConfig(({ mode }) => {
         "/api": {
           target,
           changeOrigin: true,
-          headers: env.RUNPOD_API_KEY ? { "X-Api-Key": env.RUNPOD_API_KEY } : {},
+          headers: (env.RUNPOD_API_KEY ? { "X-Api-Key": env.RUNPOD_API_KEY } : {}) as Record<string, string>,
         },
       },
     },

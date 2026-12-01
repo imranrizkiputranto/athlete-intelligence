@@ -20,6 +20,18 @@ router = APIRouter()
 SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]")
 
 
+# Newest run first by when it was run, not when it was added: a run uploaded later from an
+# older export (e.g. 22 Nov added on 1 Dec) still sorts below newer runs. Runs with no start
+# time yet (still processing) fall back to when they were created.
+BY_RUN_DATE = [{"$addFields": {"_when": {"$ifNull": ["$started_at", "$created_at"]}}},
+               {"$sort": {"_when": -1, "created_at": -1}}, {"$project": {"_when": 0}}]
+
+
+async def runs_by_date(limit: int | None = None) -> list[dict]:
+    pipeline = BY_RUN_DATE + ([{"$limit": limit}] if limit else [])
+    return await (await get_db().runs.aggregate(pipeline)).to_list(None)
+
+
 async def _has_files(run_id: str) -> bool:
     db = get_db()
     return bool(await db.pod_files.find_one({"run_id": run_id}, {"_id": 1})
@@ -36,7 +48,7 @@ async def _run_or_404(run_id: str) -> dict:
 @router.get("/runs")
 async def list_runs(limit: int = 100):
     db = get_db()
-    runs = await db.runs.find().sort("created_at", -1).limit(limit).to_list(None)
+    runs = await runs_by_date(limit)
     hr_counts = {d["_id"]: d["n"] async for d in await db.hr_files.aggregate(
         [{"$group": {"_id": "$run_id", "n": {"$sum": 1}}}])}
     ids = [r["analysis_id"] for r in runs if r.get("analysis_id")]
@@ -307,7 +319,7 @@ async def eval_summary():
     numbers = sum((e.get("number_check") or {}).get("total", 0) for e in good_exps)
     unmatched = sum((e.get("number_check") or {}).get("unmatched", 0) for e in good_exps)
     ratings = [e["rating"]["usefulness"] for e in good_exps if e.get("rating")]
-    latest = await db.runs.find_one(sort=[("created_at", -1)])
+    latest = next(iter(await runs_by_date(1)), None)
     latest_summary = None
     if latest and latest.get("analysis_id"):
         latest_summary = card_summary(await db.analyses.find_one({"_id": latest["analysis_id"]}, CARD_FIELDS))

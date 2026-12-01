@@ -472,3 +472,16 @@ def test_push_session_summary(client, monkeypatch):
     batches = client.get("/api/eval/tables/rq5_push_batches").json()
     assert any(b["device_id"] == "dev-sum" for b in batches) and "path" not in batches[0]
     assert client.get("/api/eval/tables/rq5_push_sessions.csv").status_code == 200
+
+
+def test_runs_sorted_by_run_date_not_upload(client):
+    """A run added later from an older export (22 Nov uploaded on 1 Dec) sorts below a newer run."""
+    from datetime import datetime, timezone
+    db = MongoClient(os.environ.get("MONGO_URL", "mongodb://127.0.0.1:27017"))["runpod_test"]
+    newer = client.post("/api/runs").json()["run_id"]
+    older = client.post("/api/runs").json()["run_id"]   # created second, run earlier
+    db.runs.update_one({"_id": newer}, {"$set": {"started_at": datetime(2099, 11, 29, tzinfo=timezone.utc)}})
+    db.runs.update_one({"_id": older}, {"$set": {"started_at": datetime(2099, 11, 22, tzinfo=timezone.utc)}})
+    ids = [r["id"] for r in client.get("/api/runs").json()]
+    assert ids.index(newer) < ids.index(older) and ids[0] == newer
+    assert client.get("/api/eval/summary").json()["latest_run"]["id"] == newer
