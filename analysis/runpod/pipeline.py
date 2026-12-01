@@ -332,12 +332,20 @@ def _series(t: np.ndarray, v: np.ndarray, unit: str, max_points: int = 2000) -> 
 
 def build_figures(cad, hr_df, seg, sync, steps=None) -> dict:
     fig: dict = {}
+    per_10s = {}
     for side, st in (steps or {}).items():
         v = st[st.valid]
         if len(v):
             b = (v.t_ic // 10) * 10
             g = v.groupby(b).contact_ms.median()
+            per_10s[side] = g
             fig[f"contact_time_ms_{side}"] = _series(g.index.to_numpy() + 5, g.to_numpy(), "ms")
+    if {"left", "right"} <= set(per_10s):
+        # 0.7.1 (App, CTI-15): symmetry index per 10 s bin, same bins and sign as the metrics:
+        # (right - left) / mean(left, right) x 100 (Siebers et al. 2021 Eq. 1); null where a foot has no steps.
+        lr = pd.concat({"left": per_10s["left"], "right": per_10s["right"]}, axis=1).sort_index()
+        si = (lr["right"] - lr["left"]) / ((lr["right"] + lr["left"]) / 2) * 100
+        fig["contact_time_asymmetry_pct"] = _series(lr.index.to_numpy() + 5, si.to_numpy(dtype=float), "%")
     if hr_df is not None and len(hr_df):
         b = (hr_df.t_run_s // 5) * 5
         g = hr_df.groupby(b).hr_bpm.mean()

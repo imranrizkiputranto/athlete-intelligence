@@ -120,3 +120,17 @@ def test_flags_in_analysis_json_and_llm_input(tmp_path, cfg):
         assert out["llm_input"]["flags"]
     else:
         assert out["flags"] == []
+
+
+def test_asymmetry_figure_sign_and_time_base():
+    """0.7.1: per-10 s symmetry index on the contact-time bins; right longer gives a positive value;
+    a bin with only one foot is null."""
+    from runpod.pipeline import build_figures
+    t = np.arange(0, 60, 0.7)
+    left = pd.DataFrame({"t_ic": t, "contact_ms": 300.0, "valid": True})
+    right = pd.DataFrame({"t_ic": t, "contact_ms": 315.0, "valid": True})
+    right = right[right.t_ic < 50]                                   # last 10 s bin: left only
+    fig = build_figures(None, None, {"segments": []}, {}, {"left": left, "right": right})
+    a = fig["contact_time_asymmetry_pct"]
+    assert a["unit"] == "%" and a["t_s"] == fig["contact_time_ms_left"]["t_s"]
+    assert a["values"][0] == round(15 / 307.5 * 100, 1) and a["values"][-1] is None

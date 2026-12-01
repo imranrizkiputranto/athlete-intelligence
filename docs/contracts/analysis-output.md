@@ -265,7 +265,7 @@ Seven yes/no signals, always in this order, computed only from metrics in the sa
 
 ## 7. `figures` (dashboard only)
 
-Down-sampled to at most 2,000 points per series: `hr_bpm` (per 5 s), `cadence_spm` (per 10 s), `contact_time_ms` per foot (per 10 s, median), `segments` (for shading), `markers`, `xcorr` (lag and r arrays with the ACF band), and `contact_time_hist` (early and late bins). Each series has the shape `{t_s: [...], values: [...], unit: "..."}`.
+Down-sampled to at most 2,000 points per series: `hr_bpm` (per 5 s), `cadence_spm` (per 10 s), `contact_time_ms` per foot (per 10 s, median), `contact_time_asymmetry_pct` (0.7.1, with both feet: symmetry index per 10 s bin, **(right − left) / mean(left, right) × 100**, the same sign as the `contact_time_asymmetry.*` metrics (Siebers et al. 2021 Eq. 1), so negative means the left foot's contact is longer; same `t_s` as `contact_time_ms_left` / `_right`, `null` in a bin where one foot has no valid steps), `segments` (for shading), `markers`, `xcorr` (lag and r arrays with the ACF band), and `contact_time_hist` (early and late bins). Each series has the shape `{t_s: [...], values: [...], unit: "..."}`.
 
 ## 8. Change process
 
@@ -286,6 +286,8 @@ Down-sampled to at most 2,000 points per series: `hr_bpm` (per 5 s), `cadence_sp
 - **Findings wording:** the Pipeline writes the findings, then the LLM refines and tailors them (section 5).
 
 ## Change log
+
+- 2026-12-01: pipeline 0.7.1 (App request, CTI-15). Addition only: `figures.contact_time_asymmetry_pct` (section 7), per 10 s bin, sign (right − left) / mean × 100 as in the metrics. Re-run of the six runs: no other field changed. Note for the App: the metrics use (right − left), not (left − right).
 
 - 2026-11-26: pipeline 0.7.0 (CTI-8; flag list and thresholds approved by Imran, 26 Nov). Additions only, contract string unchanged (`analysis-output v0.1`): top-level `flags` (section 4.11); `llm_input.flags`, and one sentence added to `llm_input.rules`; `contact_time_asymmetry.late_vs_early.both` now has a `ci95` (moving-block bootstrap of each foot and window, its own random generator so other results are unchanged); `analyse_run` takes an optional `load_history` (list of earlier session loads, AU). Re-run of all six runs: everything else identical, except one 24 Nov finding whose `confidence` went from low to moderate because the asymmetry change now has a CI above 0. App: show the flags (CTI-15); pass `load_history` from earlier runs with an RPE; the explain prompt can use `llm_input.flags` (CTI-13).
 
