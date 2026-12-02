@@ -49,7 +49,13 @@ function RunCard({ run }: { run: Run }) {
         <div className="stat"><span className="label">Time</span><span className="big">{fmtClock(s?.duration_min != null ? s.duration_min * 60 : null)}</span></div>
         <CardStat m={h("cadence_spm.whole.both")} label="Cadence" />
         {(() => { const c = contactTimeTile(h); return (
-          <div className="stat"><span className="label">Contact time</span><span className="big">{c.text}{c.unit && c.text !== "–" && c.text !== "n/a" && <span className="unit">{c.unit}</span>}</span></div>
+          <div className="stat"><span className="label">Contact time</span>
+            {c.text.includes(" · ") ? (
+              <span className="big ct-pair">{c.text.split(" · ").map((part) => <span key={part}>{part}{c.unit && <span className="unit">{c.unit}</span>}</span>)}</span>
+            ) : (
+              <span className="big">{c.text}{c.unit && c.text !== "–" && c.text !== "n/a" && <span className="unit">{c.unit}</span>}</span>
+            )}
+          </div>
         ); })()}
         <CardStat m={h("hr_mean_bpm.whole.both")} label="Heart rate" />
       </div>

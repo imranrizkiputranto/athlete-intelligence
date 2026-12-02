@@ -37,7 +37,7 @@ export default function SeriesChart({ label, unit, series, segments, windows }: 
         </div>
       </div>
       <ResponsiveContainer width="100%" height={240}>
-        <LineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
+        <LineChart data={rows} margin={{ top: 8, right: 24, bottom: 0, left: -8 }}>
           <CartesianGrid stroke="var(--line)" strokeDasharray="2 6" vertical={false} />
           <XAxis dataKey="min" type="number" domain={["dataMin", "dataMax"]} unit=" min" tickFormatter={(v: number) => String(Math.round(v))}
             tick={{ fontSize: 11, fill: "var(--ink-subtle)", fontFamily: "var(--font-mono)" }} stroke="var(--line)" />

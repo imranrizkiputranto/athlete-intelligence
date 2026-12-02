@@ -380,3 +380,7 @@ mark.num-bad { background: transparent; color: var(--bad); border-bottom: 2px da
 .slot--filled { border-color: var(--line-strong); }
 .btn.is-disabled { opacity: 0.6; }
 @media (max-width: 860px) { .slots { grid-template-columns: 1fr; } }
+
+/* Contact time for both feet in a stat tile: one foot per line (run page, phone width). */
+.big.ct-pair { display: grid; gap: 2px; font-size: clamp(24px, 5vw, 44px); }
+.run-card .big.ct-pair { font-size: inherit; }

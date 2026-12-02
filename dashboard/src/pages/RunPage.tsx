@@ -31,7 +31,14 @@ function ContactStat({ get }: { get: (id: string) => Metric | undefined }) {
   return (
     <div className="stat" title={c.m?.status === "not_valid" ? c.m.caveats.map(caveatText).join(" ") : c.m?.label}>
       <span className="label">Contact time</span>
-      <span className="big">{c.text}{c.unit && c.text !== "–" && c.text !== "n/a" && <span className="unit">{c.unit}</span>}</span>
+      {c.text.includes(" · ") ? (
+        // Both feet: one line each, so the tile does not wrap over three lines on a phone.
+        <span className="big ct-pair">
+          {c.text.split(" · ").map((part) => <span key={part}>{part}{c.unit && <span className="unit">{c.unit}</span>}</span>)}
+        </span>
+      ) : (
+        <span className="big">{c.text}{c.unit && c.text !== "–" && c.text !== "n/a" && <span className="unit">{c.unit}</span>}</span>
+      )}
       {c.m?.status === "not_valid" && <span className="delta">not measured</span>}
     </div>
   );
