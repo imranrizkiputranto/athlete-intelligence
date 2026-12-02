@@ -109,13 +109,18 @@ interface Props {
   overviewPending?: boolean;
 }
 
-const OVERVIEW_LABEL = "Overview of this run";
+// What the runner sees as their question. The server sends the full preset text to the model
+// (llm.PRESET_QUESTIONS); the page shows this short form (Imran, 2 Dec).
+const OVERVIEW_LABEL = "Explain this session to me";
+const shortQuestion = (e: Explanation) =>
+  e.question_id === "overview" || e.question_id === "explain" ? OVERVIEW_LABEL
+    : CHIP_LABELS[e.question_id ?? ""] ?? e.question ?? OVERVIEW_LABEL;
 
 export default function Assistant({ runId, hasAnalysis, history, onChange, overview, overviewPending }: Props) {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [turns, setTurns] = useState<Turn[]>(() =>
     [...history].reverse().filter((e) => (e.text || e.error) && e.question_id !== "overview").map((e) => ({
-      key: e.id, question: e.question ?? "Explain this session to me.", status: e.text ? "done" : "error",
+      key: e.id, question: shortQuestion(e), status: e.text ? "done" : "error",
       step: STEPS.length, thoughtS: e.latency_ms ? Math.max(1, Math.round(e.latency_ms / 1000)) : undefined,
       exp: e.text ? e : undefined, error: e.error,
     })),
@@ -151,7 +156,7 @@ export default function Assistant({ runId, hasAnalysis, history, onChange, overv
       ? setOv((t) => (t && t.key === key ? f(t) : t))
       : setTurns((ts) => ts.map((t) => (t.key === key ? f(t) : t))));
     const patch = (_k: string, p: Partial<Turn>) => upd((t) => ({ ...t, ...p }));
-    const first: Turn = { key, question: q.text, status: "thinking", step: 0 };
+    const first: Turn = { key, question: isOverview ? OVERVIEW_LABEL : CHIP_LABELS[q.id] ?? q.text, status: "thinking", step: 0 };
     if (isOverview) setOv(first); else setTurns((ts) => [...ts, first]);
     const stepTimer = window.setInterval(() => {
       upd((t) => (t.status === "thinking" && t.step < WAIT_STEP ? { ...t, step: t.step + 1 } : t));
@@ -240,6 +245,7 @@ export default function Assistant({ runId, hasAnalysis, history, onChange, overv
 
       <div className="a-body">
         <div className="a-turns" aria-live="polite">
+          {ov && <p className="a-user">{OVERVIEW_LABEL}</p>}
           <div className="a-row">
             <Spark />
             {ov ? answer(ov, regenerate) : (
