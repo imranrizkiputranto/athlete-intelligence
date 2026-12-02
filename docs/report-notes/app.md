@@ -2,6 +2,7 @@
 
 ## What's new for the report
 
+- 2 Dec · CTI-19 closed · **No login and no live status panel, both by decision** (Imran): the hosted site is a read-only examiner view taken down a month after marking, and a runner checks the session after the run, not during it; stream health is shown afterwards (System log, RQ5 table). Hosted numbers: 33 min streamed run analysed in 20.9 s on Railway, result on the dashboard 2 min 59 s after the last batch (2 min of that is the end-of-recording wait); run page loads in about 1.2 s from London (first paint 1.5 s, 193 KB script), API replies 0.15 to 0.33 s. **For the Report thread:** security and privacy paragraph in section 2, both decisions in section 3, numbers in section 4 · see sections 2, 3, 4
 - 2 Dec · Naming · The app is now called **Athlete Intelligence** (Imran) in the dashboard, page title and LLM prompt (`overview-v0.3`, name only, content as v0.2). Code, repo and Railway names stay `running-pod` / `runpod`. **For the Report thread:** the draft says "Running Pod" and "Load-Aware Run Coach"; align on one name. Hosted address: Railway subdomain or `athleteintelligence.com` once its DNS records are in place · see section 1
 - 2 Dec · CTI-19 (part) · **Hosted dashboard for the examiner** (Imran's decision, no login, to be taken down a month after marking; later a static HTML page): a separate Railway service (`dashboard/Dockerfile`, Node build, Caddy, about 13 MB of memory) so dashboard changes never restart the API that receives the phones' data. Reading is public; every change needs `API_KEY` except follow-up questions, which are capped at 20 model calls an hour; the hosted build hides the other controls. **For the Report thread:** this publishes the runner's heart rate, RPE, run times and name, and the LLM's text about them, by choice for assessment; a real deployment needs the login (CTI-19); say so under security and privacy · see section 2
 - 2 Dec · CTI-18 · Bug fixed: the stream sweep's 48 h lookback cut a recording's own batches, so 48 h after the 29 Nov run its recordings were re-analysed on every sweep and then labelled false starts (hidden from RQ5). Data and analysis were intact; the lookback now only selects recordings, and a startup repair restores the labels. Worth one line in the report's testing or limitations (found through the Evaluation page) · see section 4
@@ -27,9 +28,9 @@
 ## 1. Scope and status
 
 > [!important] Status update (App, 28 Nov): automatic data path live on Railway (CTI-14 done, CTI-18 in progress)
-> - **Hosted:** server, Pipeline and MongoDB on Railway (Hobby, region `iad`), defined in `.railway/railway.ts`; HTTPS only; `/api` behind `API_KEY` until the login (CTI-19).
+> - **Hosted:** server, Pipeline and MongoDB on Railway (Hobby, region `iad`), defined in `.railway/railway.ts`; HTTPS only; reading `/api` is public, every change needs `API_KEY` (no login, by decision, section 3).
 > - **Streaming:** three phones push 1 s batches to `POST /ingest` (per-phone keys); a sweep every 30 s ends a recording after 2 min without batches, rebuilds it in the Sensor Logger export layout, groups overlapping recordings into one run (role from the key name), runs the Pipeline and the explanation (`server/app/streams.py`). Live three-phone test 28 Nov: every batch arrived, stalls on mobile data, two runs built correctly after the grouping fix (section 4).
-> - **Not yet:** a streamed *run* with metrics (the 28 Nov test was a walk, below the Pipeline's running threshold); recommendation (CTI-13); dashboard recommendation card (CTI-15); login (CTI-19).
+> - **Not yet:** a streamed *run* with metrics (the 28 Nov test was a walk, below the Pipeline's running threshold); recommendation (CTI-13); dashboard recommendation card (CTI-15). Dropped by decision (2 Dec): login and a live status panel (CTI-19, section 3).
 > - **Tests:** server 39 of 39, Ruff clean (28 Nov).
 >
 > The 26 Nov block and the 17 Nov text below are kept as history.
@@ -91,9 +92,18 @@ Raw 500 Hz samples never go into MongoDB (decision A3: no time-series collection
 
 **Auth:** one key per pod in the `X-Pod-Key` header, compared in constant time, keys only in the untracked `server/.env` and the pod's untracked `secrets.h`. Plain HTTP on the home network, so a key is visible to anyone sniffing the same Wi-Fi (stated limitation). The dashboard API has no login while local (`upload.md` section 8, open question 3). MongoDB listens on 127.0.0.1 only.
 
-**Hosted (27 Nov, CTI-14, done 28 Nov):** Railway project with MongoDB and the API built from GitHub (`server/Dockerfile`; project defined in `.railway/railway.ts`); raw push batches on a Railway volume at `/data`; `/api` needs `X-Api-Key` until the dashboard login (CTI-19). Details: `cloud/README.md`.
+**Hosted (27 Nov, CTI-14, done 28 Nov):** Railway project with MongoDB and the API built from GitHub (`server/Dockerfile`; project defined in `.railway/railway.ts`); raw push batches on a Railway volume at `/data`; since 2 Dec reading `/api` is public and changes need `X-Api-Key` (see "Security and privacy of the hosted site" below). Details: `cloud/README.md`.
 
 **Local vs hosted (28 Nov):** hosted on Railway for real runs; the same code still runs locally (MongoDB in Docker) for development and tests. The local dashboard can show the hosted data through its dev proxy (`dashboard/vite.config.ts`, `RUNPOD_API` and `RUNPOD_API_KEY` in the git-ignored `dashboard/.env.local`, so the key never reaches the browser). (Until 27 Nov: local only.)
+
+**Security and privacy of the hosted site (2 Dec, CTI-19 closed):**
+- *Transport:* HTTPS only, on Railway's domains for both services (API and dashboard).
+- *Devices:* each phone has its own key for `POST /ingest` (`PHONE_KEYS`), compared in constant time; a lost phone's key can be revoked alone.
+- *Dashboard and API:* no login, by decision. Reading is public; every change (uploads, RPE, notes, moves, reprocessing, deletes, regenerating the overview) needs `API_KEY`, which lives only in Railway variables and the git-ignored `dashboard/.env.local` (added by the local dev proxy, never sent to a browser). The one open write is a follow-up question, capped at 20 model calls an hour for all visitors together (429 beyond). CORS allows only the dashboard's origin.
+- *Storage:* MongoDB on Railway's private network only (no public port); raw batches on a private volume; secrets kept out of the repo (`preserve()` in `.railway/railway.ts`).
+- *What is published:* the runner's name, run times, heart rate, gait metrics, RPE and the LLM's text about them, readable by anyone with the address. Acceptable here because the data is Imran's own, the address goes only to the examiner and the site is taken down a month after marking (then a static HTML page). A real deployment needs a login, one account per runner, and per-user access on every `/api` route; the API-key check is where that would go (`server/app/main.py`, `api_key_guard`).
+- *LLM provider:* only the analysis's `llm_input` and the static system prompt go to OpenRouter (no raw samples, device IDs or wall-clock times); free models may log prompts.
+- *Region:* data stored in Railway's `iad` region (US), outside the UK.
 
 ## 3. Decisions with reasons
 
@@ -116,6 +126,8 @@ Raw 500 Hz samples never go into MongoDB (decision A3: no time-series collection
 | 2 Dec | One automatic run overview replaces the findings list and the Ask tab; static system prompt (metrics, why they matter, thresholds with sources and limits), session data only in the user message | Imran: six findings left the runner asking "now what?"; a static context keeps RQ4 comparable across runs and makes the thresholds explicit | Free-form chat first; a separate recommendation prompt (CTI-13 as planned) | `server/app/llm.py` (`overview-v0.1`); worklog 2 Dec |
 | 28 Nov | Streamed recordings that overlap in time form one run; recordings under 60 s are ignored | First live test: a restart 7 min after a 3 min walk put the second walk's feet with the first walk's HR, because each recording joined any run started within 10 min with its slot free; a 17 s false start took the HR slot | Start time within 10 min (kept for pod uploads, which carry no end time) | `server/app/streams.py`; worklog 28 Nov (CTI-18) |
 | 28 Nov | A phone's role comes from the name of its key (`PHONE_KEYS`), not a device registry; a recording ends after 2 min without batches; streamed data is rebuilt into the export layout so the Pipeline reads it unchanged | Each phone already sends its own key, so the server knows the role with no extra set-up; Sensor Logger sends no end marker; one reader path for exports and streams means streamed and recorded runs are analysed identically | A device-ID registry edited on the dashboard (an extra step, deferred to stage 2); a new streaming reader in the Pipeline | `server/app/streams.py`; worklog 28 Nov (CTI-18) |
+| 2 Dec | No login on the hosted dashboard; reading public, changes need `API_KEY`, follow-up questions open but capped | One user and one reader (the examiner); a month-long examiner link; a login adds a page and a password to hand over for no assessment gain | Single-user login with session cookie (CTI-19 as planned) | `server/app/main.py`, `routes/explain.py`; worklog 2 Dec (CTI-19) |
+| 2 Dec | No live status panel during a run | A runner does not look at a dashboard mid-run; what matters is the session appearing after the run and whether every batch arrived, which the System log and RQ5 table show afterwards | Per-phone live panel polling every few seconds (CTI-19 as planned) | Worklog 2 Dec (CTI-19) |
 | 26 Nov | An analysis is stored only if the run's inputs (files, roles, notes, RPE) did not change while it ran | Three slot uploads in a row start overlapping analyses; a partial one could finish last | Queueing one analysis at a time | `server/app/services.py`; worklog 26 Nov (CTI-7) |
 
 ## 4. Numbers
@@ -132,6 +144,10 @@ All from local runs on one laptop. **No Wi-Fi transfer from a pod has happened y
 | Synthetic pod file (test upload) | 480,064 bytes, saved | `upload_events` (RUN0999, 13 Nov) |
 | Dropped connection (simulated) | 3,000 of 100,000 bytes, logged `incomplete`, no traceback | Worklog 15 Nov |
 | Automated tests | Server 21 of 21 (15 Nov); Pipeline 40 of 40 (14 Nov, as run by this thread); dashboard type-check clean | Worklog 15 Nov; `server/tests/test_api.py` |
+| Hosted processing time (Railway, latest analysis) | 29 Nov 33 min streamed run: 20.9 s; 24 Nov (28.1 min) 11.3 s and 22 Nov (31.0 min) 9.4 s, both uploaded exports | `runs.processing_s` via `GET /api/runs`, 2 Dec |
+| Hosted end of run to result | 29 Nov: 2 min 59 s from the last batch to the stored analysis (120 s end-of-recording wait, up to 30 s to the next sweep, then assembly and analysis) | Run page header; `rq5_streams` |
+| Hosted page load (run page, from London, warm DNS) | HTML first byte 0.82 s, DOM ready 1.16 s, first paint 1.46 s; script 193 KB, styles 22 KB, six fonts about 22 KB each | Browser Navigation Timing in the browser pane, 2 Dec |
+| Hosted request times (5 repeats from London) | Dashboard HTML 0.15 to 0.30 s; `GET /api/runs/{id}` 0.20 to 0.33 s (201 KB with figures); `GET /api/runs` 0.16 to 0.28 s (17 KB) | `curl`, 2 Dec |
 | `llm_input` size, 27 Oct | 6,067 characters (about 7,000 under Pipeline 0.2.x) | Stored analysis (measured 17 Nov); worklog 14 Nov |
 | **RQ4 explanation calls** | 5 stored: 1 failed (wrong API key, 401), 4 answered | `explanations` collection; Evaluation page `rq4_models` |
 | Call 1 (sample run, `explain-v0.1`) | `recursive/flint-v1.0:free`, 46.7 s, 4,623 tokens (823 in, 3,800 out), $0, 24 numbers, 0 not found (3 date digits flagged before a checker fix, then re-checked) | `explanations`; worklog 13 Nov |
@@ -234,7 +250,7 @@ None are saved yet. Worth capturing from `http://localhost:5173` in both themes:
 - **RQ4:** more explanations on real runs, with ratings; possibly a paid model for comparison.
 - **Chat assistant:** free-typed questions not built (kickoff item 6); deferred to keep RQ4 comparable.
 - **Privacy decisions (Imran):** whether any run data is published with the code link; whether free models (which may log prompts) are acceptable for the final evaluation.
-- **Hosting:** live on Railway since 27 Nov (CTI-14). Still open: dashboard login and a hosted dashboard (CTI-19); the API key exposed in a chat on 28 Nov to be rotated (Imran).
+- **Hosting:** live on Railway since 27 Nov (CTI-14). Hosted read-only dashboard live since 2 Dec (CTI-19 closed; login and live panel dropped by decision). Still open: the API key exposed in a chat on 28 Nov to be rotated (Imran).
 - **Streaming, still to show:** a streamed run with metrics compared against the local exports (CTI-18 acceptance 2, on the first laced-in run, CTI-21).
 - **Housekeeping:** the old invented sample run (`RUN0999`) is still in the database (kept on Imran's instruction); accessibility and performance audit not done; repo not pushed.
 
