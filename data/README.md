@@ -1,9 +1,28 @@
 # data/
 
-Everything in this folder except this file is git-ignored.
+Everything in this folder except this file and `STRIPPING.md` is git-ignored.
 
 - `raw/`: files copied off the pods (binary logs) and Sensor Logger exports. Never edited.
 - `interim/`: decoded and aligned tables produced by `analysis/`.
 - `processed/`: per-step and per-run features used by the coach.
+- `publish/`: cleaned copies for the public release, made by `tools/strip_identifiers.py` (CTI-9). Not committed; attached to a GitHub Release instead.
 
-Raw IMU logs and personal health data (heart rate, sleep, HRV) are not committed. If a subset is published for the report (reproducibility), it will be chosen explicitly, documented in `docs/worklog.md`, and stripped of anything personal beyond what the report needs.
+## Published data (GitHub Release)
+
+**Where:** a GitHub Release of this repository (name to be set by Imran when he creates it, CTI-24). Assets: one zip per run (`<run_id>.zip`, the Sensor Logger exports of every phone in that run), `analysis-outputs.zip` (the Pipeline's analysis JSON for each run, computed from the cleaned copies), `strip-manifest.csv` (every change, file by file) and `SHA256SUMS.txt`.
+
+**What is published:** every run from 22 Oct to 28 Nov 2026 (two single-phone runs in October, three runs on 22 Nov, one on 24 Nov, two walking tests on 28 Nov), plus the runs recorded up to 3 Dec once added. All health and running data are published unchanged: motion samples, heart rate, timestamps, time zone, RPE and run notes.
+
+**What is removed:** device and network identifiers only, as data minimisation. Phone device IDs become `left_foot`, `right_foot`, `hr_phone`; Bluetooth IDs become `coros_strap` and `watch` (in contents and file names); the strap's serial suffix is removed; the Apple Watch's row and its signal-strength file are dropped (its name contained the runner's first name). The full rule, per-run changes and the spot-check guide are in [`STRIPPING.md`](STRIPPING.md). The mapping from real IDs to pseudonyms is kept privately and is not published.
+
+**Checksums:** `SHA256SUMS.txt` in the release; the same values are listed per run in `STRIPPING.md`. Check a download with `shasum -a 256 -c SHA256SUMS.txt`.
+
+**Reproduce the analysis** (from the repo root, with [uv](https://docs.astral.sh/uv/)): unzip a run and `analysis-outputs.zip`, then
+
+```bash
+uv run --with-requirements analysis/requirements.txt python tools/strip_identifiers.py reproduce <unzipped run folder> analysis/<run_id>.analysis.json <output>.json
+```
+
+This runs the Pipeline with the set-up recorded in the published analysis (run notes, RPE, which folder is which foot, the foot phones' forward axis) and prints whether the metrics, findings, flags and LLM input match the published file (checked 2 Dec on the 24 Nov and 27 Oct runs: identical). The plain CLI (`python -m runpod run <folder>`) treats every phone as a pocket phone and has no run notes, so its results differ for the foot-phone runs. Running the Pipeline on the original and the cleaned copies gives identical metrics, findings, flags and LLM input; only the clock names, which come from the device IDs, and the file list differ (see `STRIPPING.md`).
+
+**Consent:** [Imran to write: a short statement that the data are his own, recorded by him, and published with his consent; Dr Boyle informed.]

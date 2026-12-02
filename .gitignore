@@ -5,9 +5,10 @@ secrets.h
 !*.example
 
 # ---- Data: raw sensor files and personal health data stay out of git. ----
-# Only data/README.md is tracked. Decide case by case before publishing any data.
+# Only data/README.md and data/STRIPPING.md are tracked. Published data go to a GitHub Release (CTI-9).
 data/*
 !data/README.md
+!data/STRIPPING.md
 
 # ---- Build output ----
 build/
