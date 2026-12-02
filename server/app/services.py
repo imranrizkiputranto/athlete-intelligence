@@ -1,7 +1,7 @@
 """Run grouping and background processing (upload.md section 6)."""
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from starlette.concurrency import run_in_threadpool
 
@@ -62,20 +62,69 @@ async def explain_run(run_id: str, question_id: str = "overview") -> dict:
     return doc
 
 
-async def load_history(db, run: dict | None) -> list[float]:
-    """Session loads (AU, as the Pipeline computed them) of this runner's runs before this one,
-    for the high_session_load flag (needs at least 3; contract section 4.11)."""
+WEEK_TZ = "Europe/London"
+
+
+def _week_start(when: datetime):
+    """Monday (a date) of the Monday-to-Sunday week containing `when`, in UK time."""
+    from zoneinfo import ZoneInfo
+
+    try:
+        local = when.astimezone(ZoneInfo(WEEK_TZ))
+    except Exception:  # no tz database in the image: UTC is at most an hour out, only at midnight
+        local = when.astimezone(timezone.utc)
+    d = local.date()
+    return d - timedelta(days=d.weekday())
+
+
+async def load_history(db, run: dict | None) -> dict:
+    """Weekly load input for the high_weekly_load flag (Pipeline 0.8.0, contract section 4.11):
+
+        {"this_week": [AU of this runner's OTHER runs earlier in this run's week],
+         "previous_weeks": [total AU per complete week before it, oldest first, 0 for a week with no runs]}
+
+    Weeks run Monday 00:00 to Sunday 23:59, UK time, by run start. Loads are the session_load_au the
+    Pipeline stored for each earlier run (RPE x Pipeline minutes); runs without one count as 0. This
+    run is always left out, including when it is re-analysed."""
+    empty = {"this_week": [], "previous_weeks": []}
     if not run:
-        return []
+        return empty
     when = run.get("started_at") or run.get("created_at")
-    earlier = await db.runs.find({"_id": {"$ne": run["_id"]}, "analysis_id": {"$ne": None},
-                                  "$or": [{"started_at": {"$lt": when}},
-                                          {"started_at": None, "created_at": {"$lt": when}}]},
-                                 {"analysis_id": 1}).to_list(None)
-    ids = [r["analysis_id"] for r in earlier]
-    loads = [((a.get("analysis") or {}).get("run") or {}).get("session_load_au")
-             async for a in db.analyses.find({"_id": {"$in": ids}}, {"analysis.run.session_load_au": 1})]
-    return [float(v) for v in loads if isinstance(v, (int, float))]
+    if when is None:
+        return empty
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    this_monday = _week_start(when)
+    others = await db.runs.find({"_id": {"$ne": run["_id"]}, "analysis_id": {"$ne": None}},
+                                {"analysis_id": 1, "started_at": 1, "created_at": 1}).to_list(None)
+    loads = {a["_id"]: ((a.get("analysis") or {}).get("run") or {}).get("session_load_au")
+             async for a in db.analyses.find({"_id": {"$in": [r["analysis_id"] for r in others]}},
+                                             {"analysis.run.session_load_au": 1})}
+    this_week: list[float] = []
+    weekly: dict = {}
+    for r in others:
+        t = r.get("started_at") or r.get("created_at")
+        if t is None:
+            continue
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=timezone.utc)
+        if t >= when:
+            continue  # only runs before this one
+        load = loads.get(r["analysis_id"])
+        load = float(load) if isinstance(load, (int, float)) else None
+        monday = _week_start(t)
+        if monday == this_monday:
+            if load is not None:
+                this_week.append(load)
+        elif monday < this_monday:
+            weekly[monday] = weekly.get(monday, 0.0) + (load or 0.0)
+    previous: list[float] = []
+    if weekly:
+        week = min(weekly)
+        while week < this_monday:  # every complete week from the first one with a run, 0 when empty
+            previous.append(round(weekly.get(week, 0.0), 1))
+            week += timedelta(days=7)
+    return {"this_week": this_week, "previous_weeks": previous}
 
 
 async def _inputs(db, run_id: str) -> tuple[dict | None, list[dict], list[dict], tuple]:

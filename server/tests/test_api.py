@@ -490,11 +490,11 @@ def test_runs_sorted_by_run_date_not_upload(client):
 
 def test_check_numbers_accepts_static_context():
     """Numbers from the system prompt (thresholds, study figures) are sourced, not invented."""
-    c = check_numbers("The flag is raised at 1.025; most runners recovered within 24 h; 913 is invented.",
+    c = check_numbers("The flag is raised at 1.025; a 5 km race saw 6.66% (Mason et al., 2025); 913 is invented.",
                       {"llm_input": {"metrics": []}})
     by = {i["text"]: i for i in c["numbers"]}
-    assert by["1.025"]["matched"] and by["24"]["json_path"] == "instructions (static context)"
-    assert not by["913"]["matched"]
+    assert by["1.025"]["matched"] and by["6.66"]["json_path"] == "instructions (static context)"
+    assert by["2025"]["matched"] and not by["913"]["matched"]
 
 
 def test_prompt_thresholds_match_pipeline():
@@ -507,27 +507,35 @@ def test_prompt_thresholds_match_pipeline():
     expect = {
         "hr_drift_ratio_onset": r"is {} or more", "hr_drift_ratio_moderate": r"moderate {} to below",
         "hr_drift_ratio_high": r"high {} or more", "hard_session_rpe": r"RPE of {} or more",
-        "asymmetry_si_pct": r"{}% or more", "load_vs_median_factor": r"above {} times the median",
-        "load_history_min_runs": r"at least {} earlier runs", "low_confidence_stops": r"{} or more stops",
+        "asymmetry_si_pct": r"{}% or more", "weekly_lookback": r"previous {} complete weeks",
+        "weekly_min_weeks": r"at least {} complete earlier weeks", "low_confidence_stops": r"{} or more stops",
         "low_confidence_steady_min": r"under {} minutes",
     }
     assert set(expect) == set(flags), "a flag setting was added or removed: update SYSTEM_PROMPT and this test"
     for key, pattern in expect.items():
         v = flags[key]
-        text = f"{v:.1f}" if key == "load_vs_median_factor" else f"{v:g}"
+        text = f"{v:g}"
         assert re.search(pattern.format(re.escape(text)), SYSTEM_PROMPT), f"{key} = {v} not stated in the prompt"
 
 
-def test_load_history_reads_earlier_runs_only(client):
+def test_load_history_is_weekly(client):
+    """Pipeline 0.8.0 input: other runs earlier this week, and complete weeks before (0 for an empty
+    week), Monday to Sunday UK time; later runs and this run are left out."""
     import asyncio
     from datetime import datetime, timezone
     from app import services
     db = MongoClient(os.environ.get("MONGO_URL", "mongodb://127.0.0.1:27017"))["runpod_test"]
-    t = lambda d: datetime(2098, 1, d, tzinfo=timezone.utc)  # noqa: E731
-    for i, (day, load) in enumerate([(1, 100), (2, 150), (3, 120), (9, 999)]):
-        db.analyses.insert_one({"_id": f"ana_lh{i}", "analysis": {"run": {"session_load_au": load}}})
-        db.runs.insert_one({"_id": f"run_lh{i}", "started_at": t(day), "analysis_id": f"ana_lh{i}"})
-    this = {"_id": "run_lh_now", "started_at": t(5)}
+    db.runs.delete_many({}); db.analyses.delete_many({})  # noqa: E702  (only this test's runs count)
+    t = lambda m, d, h=10: datetime(2026, m, d, h, tzinfo=timezone.utc)  # noqa: E731
+    runs = [(t(11, 4), 50), (t(11, 6), 30),        # week of Mon 3 Nov: 80
+            # week of Mon 10 Nov: none, counts 0
+            (t(11, 22), 124),                      # week of Mon 17 Nov (22 Nov is a Sunday): 124
+            (t(11, 24), 196), (t(11, 25), None),   # this week (Mon 24 Nov): one earlier run with a load
+            (t(11, 27), 999)]                      # later this week: left out
+    for i, (when, load) in enumerate(runs):
+        db.analyses.insert_one({"_id": f"ana_w{i}", "analysis": {"run": {"session_load_au": load}}})
+        db.runs.insert_one({"_id": f"run_w{i}", "started_at": when, "analysis_id": f"ana_w{i}"})
+    this = {"_id": "run_w_now", "started_at": t(11, 26)}
 
     async def go():
         from pymongo import AsyncMongoClient
@@ -536,8 +544,7 @@ def test_load_history_reads_earlier_runs_only(client):
             return await services.load_history(c["runpod_test"], this)
         finally:
             await c.close()
-    hist = asyncio.run(go())
-    assert {100.0, 120.0, 150.0} <= set(hist) and 999.0 not in hist   # the later run is left out
+    assert asyncio.run(go()) == {"this_week": [196.0], "previous_weeks": [80.0, 0.0, 124.0]}
 
 
 def test_processing_writes_the_overview(client, monkeypatch):

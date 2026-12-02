@@ -31,21 +31,46 @@ type Turn = {
   error?: string;
 };
 
-/** Answer text with each number marked: highlighted if found in the data, dashed if not. */
+/** Inline **bold** only; everything else is plain text (no HTML from the model is trusted). */
+function inline(text: string, key: string): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+    part.startsWith("**") && part.endsWith("**") && part.length > 4
+      ? <strong key={`${key}-${i}`}>{part.slice(2, -2)}</strong>
+      : part);
+}
+
+/** The small Markdown subset the prompt asks for (overview-v0.2): "## " headings, "- " bullets,
+ *  paragraphs. Rendered as React elements, never as HTML, so a reply cannot inject markup. */
+export function Markdown({ text }: { text: string }) {
+  const blocks: ReactNode[] = [];
+  let para: string[] = [];
+  let list: string[] = [];
+  const flush = () => {
+    if (para.length) { blocks.push(<p key={`p${blocks.length}`}>{inline(para.join(" "), `p${blocks.length}`)}</p>); para = []; }
+    if (list.length) {
+      const k = `l${blocks.length}`;
+      blocks.push(<ul key={k}>{list.map((li, i) => <li key={i}>{inline(li, `${k}-${i}`)}</li>)}</ul>);
+      list = [];
+    }
+  };
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    const h = line.match(/^#{1,4}\s+(.*)$/);
+    if (h) { flush(); blocks.push(<h4 key={`h${blocks.length}`}>{inline(h[1], `h${blocks.length}`)}</h4>); continue; }
+    const b = line.match(/^[-*•]\s+(.*)$/);
+    if (b) { if (para.length) flush(); list.push(b[1]); continue; }
+    if (!line) { flush(); continue; }
+    if (list.length) flush();
+    para.push(line);
+  }
+  flush();
+  return <div className="a-text a-md">{blocks}</div>;
+}
+
+/** A reply as formatted text. Every number is still checked (Meta shows the count); the numbers
+ *  are no longer highlighted in the text (Imran, 2 Dec). */
 function Checked({ e }: { e: Explanation }) {
-  const text = e.text ?? "";
-  const parts: ReactNode[] = [];
-  let at = 0;
-  (e.number_check?.numbers ?? []).forEach((n, i) => {
-    parts.push(text.slice(at, n.start));
-    parts.push(
-      <mark key={i} className={!n.matched ? "num-bad" : n.rounded ? "num-round" : "num-ok"}
-        title={!n.matched ? "Not found in this run's data" : n.rounded ? `Rounded from the data (${n.json_path}): numbers should be quoted as given` : `Found as given: ${n.json_path}`}>{n.text}</mark>,
-    );
-    at = n.start + n.text.length;
-  });
-  parts.push(text.slice(at));
-  return <div className="a-text">{parts}</div>;
+  return <Markdown text={e.text ?? ""} />;
 }
 
 function Thinking({ turn }: { turn: Turn }) {
@@ -93,7 +118,7 @@ function Meta({ e, onRated }: { e: Explanation; onRated: () => void }) {
             onClick={() => api.rate(e.id, n, null).then(() => { setRating(n); onRated(); })}>{n}</button>
         ))}
       </div>
-      <p className="label">AI wording of the pipeline's findings. It can make mistakes: amber numbers were rounded, dashed red ones were not found in the data.</p>
+      <p className="label">AI wording of the pipeline's results. It can make mistakes; every number in it is checked against this run's data and the cited sources.</p>
     </div>
   );
 }
@@ -206,7 +231,7 @@ export default function Assistant({ runId, hasAnalysis, history, onChange, overv
       <div className="a-answer">
         <Thinking turn={t} />
         {t.status === "streaming" && (
-          <div className="a-text">{words.slice(0, (t.words ?? 0) * 2).join("")}<span className="caret" aria-hidden="true" /></div>
+          <div><Markdown text={words.slice(0, (t.words ?? 0) * 2).join("")} /><span className="caret" aria-hidden="true" /></div>
         )}
         {t.status === "done" && t.exp && (<><Checked e={t.exp} /><Meta e={t.exp} onRated={onChange} /></>)}
         {t.status === "error" && (
@@ -287,6 +312,5 @@ export default function Assistant({ runId, hasAnalysis, history, onChange, overv
 
 const CHIP_LABELS: Record<string, string> = {
   late_change: "What changed late in the run?",
-  data_quality: "How reliable is this data?",
   next_session: "What should my next session be?",
 };

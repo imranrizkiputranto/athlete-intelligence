@@ -56,8 +56,9 @@ def check_contract(analysis: dict) -> None:
 
 
 def analyse(run: dict, pod_files: list[dict], hr_files: list[dict],
-            load_history: list[float] | None = None) -> tuple[dict, str]:
-    """Return (analysis JSON, source label). load_history: earlier runs' session loads (AU)."""
+            load_history: dict | None = None) -> tuple[dict, str]:
+    """Return (analysis JSON, source label). load_history: {"this_week", "previous_weeks"} in AU
+    (services.load_history; Pipeline 0.8.0 high_weekly_load)."""
     notes = run_notes(run)
     if settings.pipeline_mode == "runpod":
         analysis_dir = str(REPO_ROOT / "analysis")
