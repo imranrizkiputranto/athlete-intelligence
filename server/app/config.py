@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     llm_timeout_s: float = 90.0
     # Write the run overview (LLM) as soon as a run is processed, so the run page reads a stored one.
     auto_overview: bool = True
+    # Follow-up questions from visitors without API_KEY (hosted dashboard), across the whole server.
+    public_questions_per_hour: int = 20
 
     # When set (hosted server), every /api request needs this key in X-Api-Key, until the
     # dashboard login (CTI-19). Empty locally, so the local dashboard works as before.

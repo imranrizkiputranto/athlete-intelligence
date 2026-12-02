@@ -1,0 +1,7 @@
+# Build context is the repo root: send only the dashboard sources.
+*
+!dashboard/
+dashboard/node_modules
+dashboard/dist
+dashboard/.env*
+dashboard/tsconfig.tsbuildinfo

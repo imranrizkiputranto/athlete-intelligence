@@ -422,11 +422,31 @@ def test_ingest_resend_keeps_both_and_rejects_non_json(client, monkeypatch):
 
 
 def test_api_key_guard(client, monkeypatch):
+    """Hosted and read-only for visitors (2 Dec): reads are public, changes need API_KEY, except
+    follow-up questions, which are public but capped per hour."""
     from app.config import settings
+    from app.routes import explain
     monkeypatch.setattr(settings, "api_key", "secret-api")
-    assert client.get("/api/runs").status_code == 401
-    assert client.get("/api/runs", headers={"X-Api-Key": "wrong"}).status_code == 401
-    assert client.get("/api/runs", headers={"X-Api-Key": "secret-api"}).status_code == 200
+    assert client.get("/api/runs").status_code == 200                       # reading is public
+    run_id = client.post("/api/runs", headers={"X-Api-Key": "secret-api"}).json()["run_id"]
+    assert client.post("/api/runs").status_code == 401                      # creating needs the key
+    assert client.post("/api/runs", headers={"X-Api-Key": "wrong"}).status_code == 401
+    assert client.put(f"/api/runs/{run_id}/rpe", json={"rpe": 5}).status_code == 401
+    assert client.delete(f"/api/runs/{run_id}").status_code == 401
+    assert client.post(f"/api/runs/{run_id}/process").status_code == 401
+    assert client.post("/api/streams/sweep").status_code == 401
+
+    # Follow-ups are open (this run has no analysis yet, so the route itself answers 409), the
+    # overview is not, and visitors share a cap per hour.
+    monkeypatch.setattr(explain, "_public_calls", explain.deque())
+    monkeypatch.setattr(settings, "public_questions_per_hour", 2)
+    ask = lambda q, **h: client.post(f"/api/runs/{run_id}/explanations", json={"question_id": q}, headers=h)  # noqa: E731
+    assert ask("late_change").status_code == 409
+    assert ask("overview").status_code == 401
+    assert ask("next_session").status_code == 409
+    assert ask("late_change").status_code == 429                            # third public call this hour
+    assert ask("late_change", **{"X-Api-Key": "secret-api"}).status_code == 409   # the key holder is not capped
+
     assert client.get("/").status_code == 200                      # health check stays open
     monkeypatch.setattr(settings, "phone_keys", "hr:key-hr")         # ingest keeps its own key
     r = client.post("/ingest", json=_batch(msg=9, device="dev-g"), headers={"Authorization": "key-hr"})

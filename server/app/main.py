@@ -9,6 +9,7 @@ Pods upload to /upload/... (docs/contracts/upload.md); the dashboard uses /api/.
 import asyncio
 import hmac
 import logging
+import re
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -34,14 +35,27 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Running Pod API", version="0.1.0", lifespan=lifespan)
+def has_api_key(request: Request) -> bool:
+    given = request.headers.get("x-api-key", "")
+    return bool(settings.api_key) and hmac.compare_digest(given.encode(), settings.api_key.encode())
+
+
+# Public on the hosted dashboard (Imran, 2 Dec): reading, and asking a follow-up question
+# (rate-capped in routes/explain.py). Everything else that changes data needs API_KEY.
+PUBLIC_WRITES = re.compile(r"^/api/runs/[^/]+/explanations$")
+
+
 @app.middleware("http")
 async def api_key_guard(request: Request, call_next):
-    """Hosted server: /api holds health data, so it needs API_KEY until the dashboard has a login.
-    Pod uploads (/upload) and streaming ingest (/ingest) check their own per-device keys."""
-    if settings.api_key and request.url.path.startswith("/api") and request.method != "OPTIONS":
-        given = request.headers.get("x-api-key", "")
-        if not hmac.compare_digest(given.encode(), settings.api_key.encode()):
-            return JSONResponse({"detail": "API key required"}, status_code=401)
+    """Hosted server, read-only for visitors: with API_KEY set, every /api request that changes
+    something (POST, PUT, PATCH, DELETE) needs it in X-Api-Key, except follow-up questions. Reads
+    are public: the hosted dashboard is shown to the examiner without a login (decided 2 Dec, to be
+    taken down after marking). Pod uploads (/upload) and streaming ingest (/ingest) keep their own
+    per-device keys."""
+    path, method = request.url.path, request.method
+    if (settings.api_key and path.startswith("/api") and method not in ("GET", "HEAD", "OPTIONS")
+            and not (method == "POST" and PUBLIC_WRITES.match(path)) and not has_api_key(request)):
+        return JSONResponse({"detail": "API key required to change data"}, status_code=401)
     return await call_next(request)
 
 

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { READ_ONLY } from "../config";
 import { SectionHeader, Sparkline, StatusBadge } from "../components/ui";
 import { caveatText, contactTimeTile, metricText, quantityLabel } from "../contract";
 import { fmtClock, fmtDate } from "../format";
@@ -101,9 +102,11 @@ export default function RunsList() {
     <section className="wrap page">
       <div className="row between" style={{ alignItems: "end" }}>
         <SectionHeader label="Training" title="Every session." dim="Straight off the phones." />
-        <button type="button" className="btn btn--primary" style={{ marginBottom: 48 }} onClick={newSession} disabled={creating}>
-          {creating ? "Creating…" : "New session"}
-        </button>
+        {!READ_ONLY && (
+          <button type="button" className="btn btn--primary" style={{ marginBottom: 48 }} onClick={newSession} disabled={creating}>
+            {creating ? "Creating…" : "New session"}
+          </button>
+        )}
       </div>
 
       {error && <div className="banner" style={{ marginBottom: 24 }}><span className="badge badge--bad">Error</span> Could not load runs: {error}. Is the server running on :8080?</div>}

@@ -1,8 +1,10 @@
 // Typed calls to the FastAPI server. In development Vite proxies /api to :8080.
 import type { PhoneRole, EvalSummary, Rq3Row, Rq4ModelRow, Rq5RunRow, Rq5StreamRow, Explanation, Question, Rpe, Run, RunDetail, RunNotes, RunTiming, UploadEvent } from "./types";
 
+import { API_BASE } from "./config";
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
+  const res = await fetch(`${API_BASE}${path}`, init);
   const body = await res.json().catch(() => null);
   if (!res.ok) {
     const detail = body?.detail ?? body?.error ?? res.statusText;
@@ -54,4 +56,4 @@ export const api = {
 };
 
 /** Link to a CSV export of an evaluation table (the browser downloads it). */
-export const csvUrl = (table: string) => `/api/eval/tables/${table}.csv`;
+export const csvUrl = (table: string) => `${API_BASE}/api/eval/tables/${table}.csv`;

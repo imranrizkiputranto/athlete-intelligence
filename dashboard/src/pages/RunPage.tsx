@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { READ_ONLY } from "../config";
 import Assistant from "../components/Assistant";
 import FilesPanel from "../components/FilesPanel";
 import { EarlyLate, MetricsTable } from "../components/MetricCards";
@@ -13,12 +14,14 @@ import type { Explanation } from "../types";
 import { fmtClock, fmtDate, fmtDuration } from "../format";
 import type { Metric, RunDetail } from "../types";
 
-const TABS = [
+const ALL_TABS = [
   { id: "overview", label: "Overview" },
   { id: "effort", label: "Effort" },
   { id: "data", label: "Data" },
 ] as const;
-type TabId = (typeof TABS)[number]["id"];
+// Hosted read-only build: the Effort tab only holds forms (RPE, run notes), so it is left out.
+const TABS = ALL_TABS.filter((t) => !(READ_ONLY && t.id === "effort"));
+type TabId = (typeof ALL_TABS)[number]["id"];
 
 const HEAD: [string, string][] = [
   ["cadence_spm.whole.both", "Cadence"],

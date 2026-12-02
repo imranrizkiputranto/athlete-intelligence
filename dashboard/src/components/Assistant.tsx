@@ -5,6 +5,7 @@
 // Follow-up questions call the real model; the reply streams in word by word once it arrives.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../api";
+import { READ_ONLY } from "../config";
 import type { Explanation, Question } from "../types";
 import { Icon, Spark } from "./ui";
 
@@ -111,13 +112,13 @@ function Meta({ e, onRated }: { e: Explanation; onRated: () => void }) {
         <span className="chip">{e.model ?? e.model_requested}</span>
         {e.latency_ms != null && <span className="label">{(e.latency_ms / 1000).toFixed(1)} s · ${e.cost_usd ?? 0}</span>}
       </div>
-      <div className="row" style={{ gap: 6 }}>
+      {!READ_ONLY && <div className="row" style={{ gap: 6 }}>
         <span className="label">{rating ? "You rated this" : "Useful?"}</span>
         {[1, 2, 3, 4, 5].map((n) => (
           <button key={n} type="button" className="chip" aria-pressed={rating === n} aria-label={`Rate ${n} out of 5`}
             onClick={() => api.rate(e.id, n, null).then(() => { setRating(n); onRated(); })}>{n}</button>
         ))}
-      </div>
+      </div>}
       <p className="label">AI wording of the pipeline's results. It can make mistakes; every number in it is checked against this run's data and the cited sources.</p>
     </div>
   );
@@ -167,7 +168,8 @@ export default function Assistant({ runId, hasAnalysis, history, onChange, overv
   }, [overview]);
   const asked = useRef(false);
   useEffect(() => {
-    if (!hasAnalysis || overview || overviewPending || asked.current) return;
+    // Read-only build: visitors cannot (re)write the stored overview (the API refuses it).
+    if (READ_ONLY || !hasAnalysis || overview || overviewPending || asked.current) return;
     asked.current = true;
     void ask({ id: "overview", text: OVERVIEW_LABEL }, true);
   }, [hasAnalysis, overview, overviewPending]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -261,7 +263,7 @@ export default function Assistant({ runId, hasAnalysis, history, onChange, overv
         <Spark />
         <strong id="assistant-title">Run overview</strong>
         <span className="label">Written from this run's metrics and flags · guidance, not medical advice</span>
-        {ov?.status === "done" && (
+        {ov?.status === "done" && !READ_ONLY && (
           <button type="button" className="btn btn--sm btn--ghost" style={{ marginLeft: "auto" }} disabled={busy} onClick={regenerate}>
             <Icon.refresh /> Regenerate
           </button>
@@ -276,6 +278,7 @@ export default function Assistant({ runId, hasAnalysis, history, onChange, overv
             {ov ? answer(ov, regenerate) : (
               <p className="muted">
                 {!hasAnalysis ? "This run has no analysis yet. The overview appears once the pipeline has processed it."
+                  : READ_ONLY ? "No overview has been written for this run yet."
                   : "Writing the overview of this run…"}
               </p>
             )}

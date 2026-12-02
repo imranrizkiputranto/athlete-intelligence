@@ -1,4 +1,5 @@
 import { useEffect, useState, type ChangeEvent } from "react";
+import { READ_ONLY } from "../config";
 import { api } from "../api";
 import { fmtBytes, fmtDate } from "../format";
 import type { HrFile, PhoneRole, Run, RunDetail } from "../types";
@@ -119,25 +120,31 @@ export default function FilesPanel({ detail, onChange }: { detail: RunDetail; on
           <span className="label"><b>Data</b> · raw files</span>
           <h2 id="files-title" className="display" style={{ fontSize: 44 }}>Files<span className="dim">in this run</span></h2>
         </div>
-        <button type="button" className="btn btn--sm" onClick={() => api.reprocess(detail.run.id).then(onChange)}>
-          <Icon.refresh /> Reprocess
-        </button>
+        {!READ_ONLY && (
+          <button type="button" className="btn btn--sm" onClick={() => api.reprocess(detail.run.id).then(onChange)}>
+            <Icon.refresh /> Reprocess
+          </button>
+        )}
       </div>
 
-      <p className="small muted" style={{ margin: 0 }}>
-        Manual upload, for when a stream fails or for older runs: one Sensor Logger export zip per phone.
-        Foot phones give contact time and asymmetry; the HR phone gives heart rate. The run is re-analysed after each upload.
-      </p>
-      <div className="slots">
-        {ROLES.map((role) => <Slot key={role} role={role} file={bySlot.get(role)} busy={busy} onPick={upload} onMount={setMount} />)}
-      </div>
-      {msg && <p className="label" role="status">{msg}</p>}
+      {!READ_ONLY && (
+        <>
+          <p className="small muted" style={{ margin: 0 }}>
+            Manual upload, for when a stream fails or for older runs: one Sensor Logger export zip per phone.
+            Foot phones give contact time and asymmetry; the HR phone gives heart rate. The run is re-analysed after each upload.
+          </p>
+          <div className="slots">
+            {ROLES.map((role) => <Slot key={role} role={role} file={bySlot.get(role)} busy={busy} onPick={upload} onMount={setMount} />)}
+          </div>
+          {msg && <p className="label" role="status">{msg}</p>}
+        </>
+      )}
 
       {(detail.pod_files.length > 0 || detail.hr_files.length > 0) && (
         <div className="table-wrap">
           <table className="log">
             <caption className="sr-only">Files grouped into this run</caption>
-            <thead><tr><th>File</th><th>Source</th><th className="r">Size</th><th>CRC-32</th><th>Uploaded</th><th /></tr></thead>
+            <thead><tr><th>File</th><th>Source</th><th className="r">Size</th><th>CRC-32</th><th>Uploaded</th>{!READ_ONLY && <th />}</tr></thead>
             <tbody>
               {detail.pod_files.map((f) => (
                 <tr key={f.id}>
@@ -146,7 +153,7 @@ export default function FilesPanel({ detail, onChange }: { detail: RunDetail; on
                   <td className="mono r">{fmtBytes(f.bytes)}</td>
                   <td className="mono">{f.crc32}</td>
                   <td className="mono">{fmtDate(f.uploaded_at)}</td>
-                  <td>{moveSelect(f.id)}</td>
+                  {!READ_ONLY && <td>{moveSelect(f.id)}</td>}
                 </tr>
               ))}
               {detail.hr_files.map((f) => (
@@ -156,7 +163,7 @@ export default function FilesPanel({ detail, onChange }: { detail: RunDetail; on
                   <td className="mono r">{fmtBytes(f.bytes)}</td>
                   <td className="mono">{f.crc32 ?? ""}</td>
                   <td className="mono">{fmtDate(f.uploaded_at)}</td>
-                  <td>{moveSelect(f.id)}</td>
+                  {!READ_ONLY && <td>{moveSelect(f.id)}</td>}
                 </tr>
               ))}
             </tbody>

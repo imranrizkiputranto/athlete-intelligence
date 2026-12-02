@@ -46,12 +46,39 @@ export default defineRailway(() => {
       PHONE_KEYS: preserve(),
       API_KEY: preserve(),
       OPENROUTER_API_KEY: preserve(),
+      // The hosted dashboard's address (https://<dashboard domain>), so browsers may call the API
+      // from it; set in the Railway dashboard once the dashboard's domain exists (comma-separated).
+      CORS_ORIGINS: preserve(),
     },
     volumeMounts: { "/data": apiData },
   });
 
+  // Hosted dashboard (decided 2 Dec): static React build served by Caddy, a separate service so a
+  // dashboard change never restarts the API that receives the phones' data. Read-only for visitors
+  // except follow-up questions (the API enforces it; VITE_READ_ONLY hides the controls). Railway
+  // passes these variables to dashboard/Dockerfile as build arguments.
+  const dashboard = service("dashboard", {
+    source: github("imranrizkiputranto/running-pod", { branch: "main" }),
+    build: {
+      builder: "DOCKERFILE",
+      dockerfilePath: "dashboard/Dockerfile",
+      watchPatterns: ["dashboard/**"],
+    },
+    deploy: {
+      multiRegionConfig: { iad: { numReplicas: 1 } },
+      healthcheckPath: "/",
+      healthcheckTimeout: 60,
+      restartPolicyType: "ON_FAILURE",
+      restartPolicyMaxRetries: 5,
+    },
+    env: {
+      VITE_API_BASE: "https://api-production-fedcae3e.up.railway.app",
+      VITE_READ_ONLY: "true",
+    },
+  });
+
   return project("running-pod", {
     variables: { managed: true },
-    resources: [MongoDB, mongodbVolume, api, apiData],
+    resources: [MongoDB, mongodbVolume, api, apiData, dashboard],
   });
 });

@@ -128,4 +128,4 @@ Lint: `uv run ruff check . ../tools/push_receiver.py`.
 
 - MongoDB is bound to `127.0.0.1` locally; on Railway it is reachable only inside the project (no public TCP proxy).
 - Pod uploads need the per-pod key; streaming ingest the per-phone key.
-- The `/api` routes have **no login** yet (CTI-19). Locally the server listens on the home network, so run it only on a trusted network. On Railway, set `API_KEY`: every `/api` request then needs it in `X-Api-Key`.
+- The `/api` routes have **no login** yet (CTI-19). Locally the server listens on the home network, so run it only on a trusted network. On Railway, with `API_KEY` set (since 2 Dec, for the public dashboard): reading is open to anyone; every change (`POST`, `PUT`, `PATCH`, `DELETE`) needs the key in `X-Api-Key`, except follow-up questions (`POST /api/runs/{id}/explanations` with a question other than `overview`), which are open but capped at `PUBLIC_QUESTIONS_PER_HOUR` (20) model calls an hour across the server. `CORS_ORIGINS` must list the hosted dashboard's address. See `cloud/README.md`, "What is public".
