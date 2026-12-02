@@ -46,6 +46,9 @@ export default defineRailway(() => {
       PHONE_KEYS: preserve(),
       API_KEY: preserve(),
       OPENROUTER_API_KEY: preserve(),
+      // Optional: the model the server asks (default openrouter/free in server/app/config.py). Set in the
+      // Railway dashboard on 2 Dec; declared here so `railway config apply` keeps it.
+      OPENROUTER_MODEL: preserve(),
       // The hosted dashboard's address (https://<dashboard domain>), so browsers may call the API
       // from it; set in the Railway dashboard once the dashboard's domain exists (comma-separated).
       CORS_ORIGINS: preserve(),
