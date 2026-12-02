@@ -6,6 +6,7 @@
 
 *Newest first; one line per finished change that affects the report.*
 
+- 2 Dec · housekeeping · One version for the report: every saved output is `runpod` 0.8.0 (`971b278`; 27 Oct re-saved at `127d11a`, same `analysis/` code), config `b2f7c2d20831`; all metric values unchanged since 0.6.1. Processing times updated to the 0.8.0 outputs (22 Oct 4.06 s, 27 Oct 4.25 s, 22 Nov Foot 10.41 s, Shin 3.36 s, 24 Nov 10.89 s); tests 65. Explainer and methods page restamped · see section 1 "Version" and section 4
 - 2 Dec · CTI-9 · Raw data prepared for a GitHub Release, with data minimisation (for the security and privacy section): all health and running data published unchanged (Imran's decision, 2 Dec); only device and network identifiers changed: three phone device IDs and two Bluetooth IDs replaced by role pseudonyms (`left_foot`, `right_foot`, `hr_phone`, `coros_strap`, `watch`), the strap's serial suffix removed, the Apple Watch's row and signal-strength file dropped (its name held the runner's first name). Eight runs (22 Oct to 28 Nov), every sample file byte for byte with row counts unchanged; Pipeline on original vs cleaned copies: metrics, findings, flags and `llm_input` identical on all eight. No real ID in the repo, its git history or the release folder. Mapping kept privately, outside the repo. Tool `tools/strip_identifiers.py`; report and spot-check guide `data/STRIPPING.md`; awaiting Imran's spot-check and a re-run after the last CTI-21 run · see `data/README.md`
 - 2 Dec · App request (Imran's decision) · Pipeline 0.8.0: `high_session_load` replaced by `high_weekly_load`: this week's load so far (Monday to Sunday, Europe/London, RPE × minutes summed, this run included) above the median of the previous 4 complete weeks (empty weeks count as 0; not evaluated with fewer than 2). Our own rule, no source. The server builds the weekly totals; no saved run has an RPE, so it is not evaluated on any saved output · see section 4 "Recommendation flags"
 - 1 Dec · CTI-15 (Pipeline part) · Pipeline 0.7.1: new figure `contact_time_asymmetry_pct`, the symmetry index per 10 s through the run (sign (right − left) / mean × 100, negative = left contact longer), for the dashboard and a possible report figure; median over the run −6.3% on 22 Nov and −0.5% on 24 Nov; no metric changed · see section 5
@@ -18,8 +19,8 @@
 ## 1. Scope and status
 
 - **Owns:** `analysis/` (the `runpod` Python package, its config and tests), the output contract `docs/contracts/analysis-output.md`, the method record `docs/analysis-design.md`, and the two pipeline pages `docs/pipeline-explainer.html` and `docs/pipeline-methods.html`. Firmware owns `analysis/runpod/decode.py` and `docs/contracts/pod-data-file.md`; the App owns storage, the dashboard and the LLM call.
-- **Version (27 Nov):** `runpod` **0.7.0**, commit `c90c0e6`, adds the recommendation flags (CTI-8, section 4 "Recommendation flags") and a CI for the asymmetry change. All six saved outputs were re-run at that commit (config SHA-256 starting `72f7078ca365`); every other number is identical to 0.6.1 except one 24 Nov finding's confidence (low to moderate). Numbers below marked 0.6.1 are unchanged in 0.7.0. **0.6.1:** 0.6.0 committed as `33055f0` with both HTML pages; 0.6.1 changes only the re-settle time after a stop (0.5.0 was `f1dec9a`). Not pushed.
-- **Real runs analysed:** 22 Oct and 27 Oct (thigh phone only); 22 Nov Test, Foot and Shin runs (two foot phones); 24 Nov steady run at 10.5 km/h (two foot phones, armbands not laced in, five stops). **Every saved output was re-run with pipeline 0.6.1 at commit `eb4a558` on 25 Nov (config SHA-256 starting `bd022ac5321e`), so all numbers below come from one version.** Against their earlier outputs: October identical; 22 Nov Shin Run identical; 22 Nov Foot and Test runs moved by under 0.5 percentage points (set-up trim of the last minute without end jumps, per-minute frame refresh, marker transfer on the Test Run). The superseded folder `data/processed/runs/2026-10-27_0653_threshold-run-2x15` (13 Nov, early detector) is kept on disk but excluded: do not use it (`compare --exclude`).
+- **Version (2 Dec; the report's version unless CTI-22 finds a bug before the 3 Dec freeze):** `runpod` **0.8.0**, commit `971b278`, config SHA-256 starting `b2f7c2d20831`. All six saved outputs were re-run at 0.8.0 (the 27 Oct output was re-saved later the same day at `127d11a`, after its run note was reworded; `analysis/` is identical at both commits, `git_dirty` false). Since 0.6.1 only additions changed the outputs: recommendation flags and the asymmetry-change CI (0.7.0, `c90c0e6`; one 24 Nov finding's confidence went from low to moderate), the asymmetry figure (0.7.1, `4db509d`) and the weekly load flag (0.8.0); every metric value below is unchanged since 0.6.1. Processing times differ between re-runs (machine load), so the values below are from the 0.8.0 outputs. **History:** 0.6.1 `eb4a558` (25 Nov, re-settle time); 0.6.0 `33055f0`; 0.5.0 `f1dec9a`. Not pushed.
+- **Real runs analysed:** 22 Oct and 27 Oct (thigh phone only); 22 Nov Test, Foot and Shin runs (two foot phones); 24 Nov steady run at 10.5 km/h (two foot phones, armbands not laced in, five stops). **Every saved output is at pipeline 0.8.0 (see Version), so all numbers below come from one version; the metric values were set by the 0.6.1 re-run of 25 Nov (`eb4a558`) and have not changed since.** At 0.6.1, against their earlier outputs: October identical; 22 Nov Shin Run identical; 22 Nov Foot and Test runs moved by under 0.5 percentage points (set-up trim of the last minute without end jumps, per-minute frame refresh, marker transfer on the Test Run). The superseded folder `data/processed/runs/2026-10-27_0653_threshold-run-2x15` (13 Nov, early detector) is kept on disk but excluded: do not use it (`compare --exclude`).
 - **Stages built:** 1 readers, 2 quality, 3 sync, 4 running mask, cadence and segments, 5 gait events and foot angles, 6 metrics, 6c contact time vs HR cross-correlation, 7 findings and `llm_input`; plus `python -m runpod compare` (across-run table). Entry point for the App: `runpod.pipeline.analyse_run(pod_files, hr_files, ...)`.
 - **Runs on phone data today (Sensor Logger, phone in a thigh pocket):** stages 1 to 4, 6 (cadence, heart rate, HR drift, session load) and 7, on two real runs (22 Oct easy, 27 Oct threshold).
 - **Runs on foot phones (main design since 23 Nov):** two iPhone 16 Pro in armbands on the feet, read as left and right pods, plus the HR phone in a thigh pocket. All stages run, including gait events, foot angles, asymmetry and the RQ2 cross-correlation (section 4).
@@ -103,7 +104,7 @@ All settings live in `analysis/config/pipeline.toml`; its SHA-256 is written int
 
 ## 4. Numbers
 
-All phone-run values are from the analysis JSONs written by `runpod 0.6.1` (commit `eb4a558`, config SHA-256 starting `bd022ac5321e`; identical metrics to the earlier 0.4.1 outputs): `data/processed/runs/2026-10-27_0653_threshold-2x15/2026-10-27_0653_threshold-2x15.analysis.json` (threshold) and `data/processed/runs/2026-10-22_2024_easy-run-22-oct-2026/2026-10-22_2024_easy-run-22-oct-2026.analysis.json` (easy). Phone in a thigh pocket on both; the 22 Oct export has no HR.
+All phone-run values are from the analysis JSONs written by `runpod 0.8.0` (commit `971b278`, 27 Oct re-saved at `127d11a` with identical `analysis/`; config SHA-256 starting `b2f7c2d20831`; metrics identical to 0.6.1 and to the earlier 0.4.1 outputs): `data/processed/runs/2026-10-27_0653_threshold-2x15/2026-10-27_0653_threshold-2x15.analysis.json` (threshold) and `data/processed/runs/2026-10-22_2024_easy-run-22-oct-2026/2026-10-22_2024_easy-run-22-oct-2026.analysis.json` (easy). Phone in a thigh pocket on both; the 22 Oct export has no HR.
 
 **Quality and sync**
 
@@ -115,7 +116,7 @@ All phone-run values are from the analysis JSONs written by `runpod 0.6.1` (comm
 | End marker landings | 2475.206, 2475.659, 2476.131 s; peaks 79.4, 99.8, 33.8 m/s² | 3356.488, 3356.960, 3357.473 s | `sync.markers.phone_imu.end` |
 | Duration, marker to marker | 41.0 min | 55.6 min | `run.duration_min` |
 | Clock drift | not applicable (phone and HR share one clock; caveat `hr_shared_clock`) | not applicable | `sync.clocks` |
-| Processing time | 3.22 s | 4.01 s | `provenance.processing_s` |
+| Processing time | 4.25 s | 4.06 s | `provenance.processing_s` (0.8.0 outputs) |
 
 **Segments, cadence and heart rate (threshold run, RPE 6, session load 246 AU)**
 
@@ -148,7 +149,7 @@ All phone-run values are from the analysis JSONs written by `runpod 0.6.1` (comm
 
 Read through the Pipeline's `read_pod` and `check_stream` on 17 Nov: all four `pod_right`, `pod_complete` true, firmware samples lost 0, no quality caveats (worklog 17 Nov). Clock not set (`clock_source` none). Not analysed further: no running in them.
 
-**Tests:** `analysis/tests/`, 64 of 64 pass (`uv run --with-requirements requirements.txt python -m pytest`, 26 Nov, pipeline 0.7.0; 54 on 25 Nov; 48 on 22 Nov; 43 on 17 Nov). Known-answer results (project log Tests rows 13 and 14 Nov; worklog):
+**Tests:** `analysis/tests/`, 65 of 65 pass (`uv run --with-requirements requirements.txt python -m pytest`, 2 Dec, pipeline 0.8.0; 64 on 26 Nov; 54 on 25 Nov; 48 on 22 Nov; 43 on 17 Nov). Known-answer results (project log Tests rows 13 and 14 Nov; worklog):
 
 | Test | Planted | Result |
 | :--- | :--- | :--- |
@@ -172,7 +173,7 @@ Independent check: a script reading the raw phone CSVs without pipeline code rep
 End-to-end through the App (upload and processing times, RQ4 number checks) are the App thread's results: project log Tests rows 14 Nov and the App's report notes.
 
 
-**Foot phones, 22 Nov** (pipeline 0.6.1, commit `eb4a558`; armbands laced in to the shoelaces, Imran 24 Nov): `data/processed/runs/2026-11-22_2014_foot-run/`, `..._2048_shin-run/`, `..._2008_test-run/` (`*.analysis.json`). Raw exports (read only): `Project/data/raw/22-11-2026/` (Imran). Two iPhone 16 Pro on the feet (left 100.09 Hz, right 99.85 Hz), iPhone 13 in the right thigh pocket with the COROS strap (99.42 Hz; HR 1.00 Hz). All streams: 0 gaps, 0 lost, no clipping caveats.
+**Foot phones, 22 Nov** (pipeline 0.8.0, commit `971b278`; values unchanged since 0.6.1; armbands laced in to the shoelaces, Imran 24 Nov): `data/processed/runs/2026-11-22_2014_foot-run/`, `..._2048_shin-run/`, `..._2008_test-run/` (`*.analysis.json`). Raw exports (read only): `Project/data/raw/22-11-2026/` (Imran). Two iPhone 16 Pro on the feet (left 100.09 Hz, right 99.85 Hz), iPhone 13 in the right thigh pocket with the COROS strap (99.42 Hz; HR 1.00 Hz). All streams: 0 gaps, 0 lost, no clipping caveats.
 
 | Quantity | Foot Run (8 km/h mostly; 7.3 and briefly 9 km/h early) | Shin Run | Where |
 | :--- | :--- | :--- | :--- |
@@ -186,10 +187,10 @@ End-to-end through the App (upload and processing times, RQ4 number checks) are 
 | Foot-strike / pre-activation angle | left 12.0° / 18.7°, right 8.9° / 15.9° | | `foot_strike_angle_deg`, `preactivation_angle_deg` |
 | Heart rate | mean 155 bpm; drift 0.19 bpm/min (CI 0.05 to 0.29); late vs early +4.9 bpm (CI 3.2 to 6.8) | mean 160 bpm; drift 0.08 bpm/min (CI −0.84 to 0.22) | `hr_*` |
 | Contact time vs HR | 26 min, n_eff 27.6, band ±0.37, peak r −0.51 at lag 0 (exploratory) | not computed | `relationships` |
-| Processing time | 9.01 s | 3.05 s | `provenance.processing_s` |
+| Processing time | 10.41 s | 3.36 s | `provenance.processing_s` (0.8.0 outputs) |
 
 Test Run (4.2 min): the right foot's markers were transferred from the left foot (r = 0.80); left contact 359.8 ms, right 337.2 ms. Diagnostics reported in the worklog (22 Nov), from scripts not kept in the repo: flight time between feet medians 5 and 22 ms (positive); t5 − t1 IQR 37 to 41 ms (left), 52 to 61 ms (right); neither phone moved in its armband (gravity direction within about 3° over the run). `runs_summary.csv` now has these three runs too.
-**Messy run, 24 Nov** (pipeline 0.6.1, commit `eb4a558`): `data/processed/runs/2026-11-24_2102_steady-run/`. Raw (read only): `Project/data/raw/24-11-2026/`. 10.5 km/h treadmill; armbands not laced in; five stops to re-strap; 20 to 30 s of set-up at each end. Streams: left 100.09 Hz, right 99.85 Hz, pocket 99.42 Hz, HR 1.00 Hz; 0 gaps, 0 lost.
+**Messy run, 24 Nov** (pipeline 0.8.0, commit `971b278`; values unchanged since 0.6.1): `data/processed/runs/2026-11-24_2102_steady-run/`. Raw (read only): `Project/data/raw/24-11-2026/`. 10.5 km/h treadmill; armbands not laced in; five stops to re-strap; 20 to 30 s of set-up at each end. Streams: left 100.09 Hz, right 99.85 Hz, pocket 99.42 Hz, HR 1.00 Hz; 0 gaps, 0 lost.
 
 | Quantity | Value | Where |
 | :--- | :--- | :--- |
@@ -203,7 +204,7 @@ Test Run (4.2 min): the right foot's markers were transferred from the left foot
 | Asymmetry | +0.7% early, −2.8% late | `contact_time_asymmetry.*` |
 | Heart rate | mean 172 bpm; drift +0.06 bpm/min (CI −0.32 to 0.44); late vs early +3.0 bpm (CI −8.0 to 7.0) | `hr_*` |
 | Contact time vs HR | not computed: longest unbroken stretch 6 min | `relationships` |
-| Processing time | 9.46 s | `provenance.processing_s` |
+| Processing time | 10.89 s | `provenance.processing_s` (0.8.0 outputs) |
 
 **Recommendation flags (pipeline 0.7.0, commit `c90c0e6`, saved outputs re-run 27 Nov; `flags` in each analysis JSON).** `null` = not evaluated (data missing). No November run has an RPE, so `hard_session` and the load flag are `null` on every run; the 27 Oct run (RPE 6) gives `hard_session` false and the load flag null (no history passed). Since 0.8.0 (2 Dec) the load flag is `high_weekly_load` (weekly, replacing `high_session_load`).
 
@@ -267,7 +268,7 @@ Effect of the frame refresh on this run (worklog 24 Nov, diagnostic scripts not 
 | `analysis/runpod/relationships.py` | Stage 6c: `contact_vs_hr`, `lagged_xcorr` |
 | `analysis/runpod/findings.py` | Stage 7: `build_findings`, `build_llm_input`, `numbers_in`, `unmatched_numbers`, caveat texts |
 | `analysis/runpod/pipeline.py`, `compare.py`, `__main__.py` | `analyse_run` entry point; across-run table; command line |
-| `analysis/tests/` | 64 tests (10 in `test_flags` since 0.7.0): `test_readers`, `test_quality`, `test_stages`, `test_gait`, `test_extras`, `test_pipeline`, `test_archive`, `test_phonepods` (foot phones, 0.5.0), `test_robustness` (set-up, stops, marker transfer, slip, 0.6.0); synthetic data builders in `conftest.py` |
+| `analysis/tests/` | 65 tests (11 in `test_flags`, since 0.7.0 and 0.7.1): `test_readers`, `test_quality`, `test_stages`, `test_gait`, `test_extras`, `test_pipeline`, `test_archive`, `test_phonepods` (foot phones, 0.5.0), `test_robustness` (set-up, stops, marker transfer, slip, 0.6.0); synthetic data builders in `conftest.py` |
 | `data/processed/runs/2026-10-27_0653_threshold-2x15/*.analysis.json` | Sample full output (threshold run, phone only) |
 | `data/processed/runs/2026-11-22_2014_foot-run/*.analysis.json` | Sample full output with two foot phones and HR (all stages; written by 0.5.0) |
 | `data/processed/runs/2026-11-24_2102_steady-run/*.analysis.json` | Output of a run with stops and slipping phones (0.6.0): clean intervals, split windows, transferred markers, frame refresh report |

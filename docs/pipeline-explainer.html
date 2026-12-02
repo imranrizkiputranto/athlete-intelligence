@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Running Pod Pipeline</title>
 <!--
-  How the Running Pod analysis pipeline (runpod 0.6.1) turns raw sensor files into the
+  How the Running Pod analysis pipeline (runpod 0.8.0) turns raw sensor files into the
   structured JSON the dashboard and the LLM use. Self-contained: no network needed.
   Figures in the stage sections are schematic or illustrative. The worked examples use the project author's own movement data from 22 and 24 November 2026; heart rate appears only as summary numbers.
   Sources: docs/analysis-design.md (methods, claim ledgers), docs/contracts/analysis-output.md,
@@ -108,7 +108,7 @@
 <div class="wrap">
 
 <header class="hero">
-  <div class="eyebrow">Load-Aware Run Coach · DESE71003 · pipeline 0.6.1</div>
+  <div class="eyebrow">Load-Aware Run Coach · DESE71003 · pipeline 0.8.0</div>
   <h1>How the data analysis pipeline works</h1>
   <p class="lede">The pipeline takes the raw files from a run (two phones strapped on the feet, and a heart-rate strap recorded by a third phone) and turns them into one structured JSON file. The dashboard draws from that file, and an LLM writes the runner's summary from a small, checked part of it. This page walks through every step, what it measures and where the method comes from.</p>
   <nav class="toc" aria-label="Contents">
@@ -364,7 +364,7 @@
 <figcaption>Real data, left foot, 20 s window starting 10 min into the run. A foot sensor sees one cycle per stride, so the search band (shaded) is the step band halved (1.15 to 2 Hz) and the result is doubled. The largest peak, at twice the stride frequency, and the smaller ones further right are harmonics: the foot's motion within one stride is not a pure sine. The search band keeps the stride peak and excludes them.</figcaption>
 </figure>
 
-<p class="small muted">Numbers in this example are from the run's output re-run with pipeline 0.6.1 on 25 November (commit <code>eb4a558</code>), like every run in the report. The signal figures were drawn earlier with pipeline 0.5.0; on this run the phones tilted by under 6°, so the minute-by-minute frame refresh added since moves contact time by under 1 ms and leaves the figures unchanged in substance.</p>
+<p class="small muted">Numbers in this example are from the run's output at pipeline 0.8.0 (commit <code>971b278</code>, 2 December), like every run in the report; they are unchanged since the 0.6.1 re-run of 25 November (<code>eb4a558</code>), because later versions only added flags and figures. The signal figures were drawn earlier with pipeline 0.5.0; on this run the phones tilted by under 6°, so the minute-by-minute frame refresh added since moves contact time by under 1 ms and leaves the figures unchanged in substance.</p>
 <p>Running lasted 29.2 minutes (from 40.6 s to 1793.6 s on the run clock; with no end jumps, the last minute of the recording counts as set-up) with no stops, at a median cadence of 169.5 steps/min. With no speed times in the run notes, the early and late windows were matched by cadence: 168.4 and 169.3 steps/min.</p>
 
 <h3>Stage 5: every stride, on both feet</h3>
