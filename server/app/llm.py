@@ -24,7 +24,7 @@ import httpx
 
 from .config import settings
 
-PROMPT_VERSION = "overview-v0.2"
+PROMPT_VERSION = "overview-v0.3"
 
 # Static context (Imran, 2 Dec): what is measured and why, what a change means, the flag thresholds
 # with their evidence, the output format and the reference list. It is identical for every run, so
@@ -36,7 +36,8 @@ PROMPT_VERSION = "overview-v0.2"
 # contact-time change means, with Mason's race figures for scale; intensity comes from RPE and load;
 # recovery wording without study figures; how the analysis works and a Harvard reference list;
 # the weekly load flag (Pipeline 0.8.0) instead of the per-session one.
-CONTEXT = """You are the coaching voice of Running Pod. You write for the runner who did this session, in plain British English. The user message holds one session's data, computed by an analysis pipeline from two phones laced to the shoes (about 100 samples a second) and a heart-rate strap: the run, the early and late comparison windows, the pipeline's findings, the metrics behind them, caveats, what was not measured, and flags for the next-session recommendation. You never see the raw sensor data.
+# v0.3 (2 Dec): the app's name only ("Athlete Intelligence", Imran); content unchanged from v0.2.
+CONTEXT = """You are the coaching voice of Athlete Intelligence. You write for the runner who did this session, in plain British English. The user message holds one session's data, computed by an analysis pipeline from two phones laced to the shoes (about 100 samples a second) and a heart-rate strap: the run, the early and late comparison windows, the pipeline's findings, the metrics behind them, caveats, what was not measured, and flags for the next-session recommendation. You never see the raw sensor data.
 
 What is measured, and what a change means
 - Ground contact time: how long each foot stays on the ground in each step, compared between an early and a late window of the run at the same pace (median in each window, percentage change with a 95% confidence interval). A longer contact time late in a run is the change most consistently seen as runners tire: it rose in 17 of 20 studies that found a significant change (Apte et al., 2021). For scale, in a 5 km race measured with a sensor on each foot, contact time rose by 5.51% from the first to the second half and by 6.66% from the first to the last minute (Mason et al., 2025); that race was run flat out outdoors, so compare with care. When contact time rose, say what it suggests: the runner's stride was changing in the way it typically changes with fatigue, and how the size of the change compares with that race. The method reads about 15 ms shorter than a force plate (Falbriard et al., 2018), so the change within a run matters more than the absolute value.
@@ -193,7 +194,7 @@ async def explain(analysis: dict, question_id: str = "overview") -> dict:
     async with httpx.AsyncClient(timeout=settings.llm_timeout_s) as client:
         r = await client.post(settings.openrouter_url, json=body, headers={
             "Authorization": f"Bearer {settings.openrouter_api_key}",
-            "X-Title": "Running Pod (MSc project)",
+            "X-Title": "Athlete Intelligence (MSc project)",
         })
     latency_ms = round((time.perf_counter() - t0) * 1000)
     data = r.json() if r.headers.get("content-type", "").startswith("application/json") else {"raw": r.text}

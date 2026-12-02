@@ -1,5 +1,5 @@
 /*
-  Running Pod theme tokens. Dark is the default; light via data-theme="light" on <html>.
+  Athlete Intelligence theme tokens. Dark is the default; light via data-theme="light" on <html>.
   Rules kept from Imran's personal-website design system: text on the accent is always
   --on-accent; the accent is never used as small text on the light background (use
   --accent-text); focus ring = accent outline plus an ink halo; 4px spacing scale;

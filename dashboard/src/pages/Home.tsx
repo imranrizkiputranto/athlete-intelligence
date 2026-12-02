@@ -293,7 +293,7 @@ export default function Home() {
           <SectionHeader n="05" label="About" title="Built end to end." dim="Run by the builder." id="about-title" />
           <div className="stack">
             <p className="lead">
-              Running Pod is a term project for DESE71003 Sensing and Internet of Things, MSc Cleantech Innovation, Imperial College London.
+              Athlete Intelligence is a term project for DESE71003 Sensing and Internet of Things, MSc Cleantech Innovation, Imperial College London.
               The pipeline, server, hosting and this site were built for it, and the runner in the data is the builder. Custom foot pods
               (ESP32-C6 with an IMU) were started first and remain future work; for now, phones are the sensors.
             </p>

@@ -1,4 +1,4 @@
-"""Running Pod API.
+"""Athlete Intelligence API (repo and package names stay "running-pod" / "runpod").
 
 Run from server/:
     uv run uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
@@ -34,7 +34,7 @@ async def lifespan(app: FastAPI):
     await db.close()
 
 
-app = FastAPI(title="Running Pod API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Athlete Intelligence API", version="0.1.0", lifespan=lifespan)
 def has_api_key(request: Request) -> bool:
     given = request.headers.get("x-api-key", "")
     return bool(settings.api_key) and hmac.compare_digest(given.encode(), settings.api_key.encode())

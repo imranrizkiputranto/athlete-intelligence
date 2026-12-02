@@ -28,9 +28,9 @@ export default function Nav() {
   return (
     <nav className="nav" aria-label="Main">
       <div className="nav-pill">
-        <Link to="/" className="brand" aria-label="Running Pod home">
+        <Link to="/" className="brand" aria-label="Athlete Intelligence home">
           <span className="logo"><Icon.bolt /></span>
-          <span className="brand-name">Running Pod</span>
+          <span className="brand-name">Athlete Intelligence</span>
         </Link>
         <ul className="nav-links">
           {LINKS.map(({ to, label, icon: I, end }) => (
