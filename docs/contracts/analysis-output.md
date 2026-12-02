@@ -196,11 +196,16 @@ Seven yes/no signals, always in this order, computed only from metrics in the sa
 | :--- | :--- | :--- |
 | `hr_drift` | late / early mean HR at matched pace ≥ 1.025; `level` low (< 1.1), moderate (1.1 to < 1.2), high (≥ 1.2) | source: Smyth et al. 2022 (both cut-offs called arbitrary by the authors) |
 | `hard_session` | session RPE ≥ 7 | source: Foster et al. 2001, CR-10 "Very Hard" |
-| `high_session_load` | RPE × minutes above the median of the runner's earlier runs; `null` with fewer than 3 earlier runs (`analyse_run(load_history=[...])`) | ours |
+| `high_weekly_load` | this week's load so far (earlier runs this week + this run, RPE × minutes, AU) above the median of the previous complete weeks (up to `weekly_lookback` = 4); `null` with no load for this run, no history, or fewer than `weekly_min_weeks` = 2 complete weeks. Input below | ours |
 | `contact_time_rose` | the whole 95% CI of `contact_time_ms.late_vs_early.<side>` above 0 on either foot | ours (direction: Apte et al. 2021) |
 | `asymmetry_high` | \|symmetry index\| ≥ 15% in the early or late window | source: Glassbrook et al. 2018 (common threshold; weak for gait) |
 | `asymmetry_grew` | the whole 95% CI of `contact_time_asymmetry.late_vs_early.both` above 0 | ours |
 | `low_confidence` | a foot phone moved (`sensor_moved`), a jump marker is missing, 3 or more stops, or the longest unbroken steady stretch is under 15 min | ours; tells the LLM to soften the recommendation |
+
+**Weekly load input (0.8.0).** `analyse_run(..., load_history={"this_week": [AU, ...], "previous_weeks": [AU, ...]})`, built by the server:
+- `this_week`: session loads (`run.session_load_au`) of the runner's *other* runs in the same week as this run, earlier than it. Weeks run Monday 00:00 to Sunday 23:59, Europe/London, by run start time. Leave this run out (also when re-analysing it); runs without a load are left out.
+- `previous_weeks`: total load per complete week before this run's week, oldest first, one entry per week from the runner's first week with a run; a week with no runs is `0`. The pipeline uses the last 4.
+- `values`: `this_run_au`, `week_so_far_au`, `earlier_runs_this_week`, `previous_weeks_au` (the weeks used), `weeks_used`, `median_previous_weeks_au`; `threshold`: `lookback_weeks`, `min_weeks`. Triggered when `week_so_far_au` > the median (equal is not triggered). A list (the 0.7 shape) gives `null`.
 
 ## 5. `llm_input` (the only part the LLM sees)
 
@@ -286,6 +291,8 @@ Down-sampled to at most 2,000 points per series: `hr_bpm` (per 5 s), `cadence_sp
 - **Findings wording:** the Pipeline writes the findings, then the LLM refines and tailors them (section 5).
 
 ## Change log
+
+- 2026-12-02: pipeline 0.8.0 (App request; Imran's decision, 2 Dec). Interface change: flag `high_session_load` replaced by `high_weekly_load` (same position, `flags[2]`); `analyse_run(load_history=...)` now takes the weekly dict in section 4.11 instead of a list (a list gives `null`); config `[flags]` `load_vs_median_factor` and `load_history_min_runs` replaced by `weekly_lookback` = 4 and `weekly_min_weeks` = 2. Contract string unchanged. App: build the weekly input on the server, update the prompt's flag text and `test_prompt_thresholds_match_pipeline`.
 
 - 2026-12-01: pipeline 0.7.1 (App request, CTI-15). Addition only: `figures.contact_time_asymmetry_pct` (section 7), per 10 s bin, sign (right − left) / mean × 100 as in the metrics. Re-run of the six runs: no other field changed. Note for the App: the metrics use (right − left), not (left − right).
 

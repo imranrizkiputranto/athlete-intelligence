@@ -120,11 +120,11 @@ def _source_entry(s: Stream) -> dict:
 def analyse_run(pod_files: list[dict] | None = None, hr_files: list[dict] | None = None, *,
                 phone_export_dirs: list[str | Path] | None = None, run_notes: dict | None = None,
                 run_id: str | None = None, label: str | None = None,
-                config: Config | str | Path | None = None, load_history: list[float] | None = None) -> dict:
+                config: Config | str | Path | None = None, load_history: dict | None = None) -> dict:
     """Read every input, check quality, return the analysis JSON as a dict.
 
-    load_history: session loads (RPE x minutes, AU) of this runner's earlier runs, for the
-    high_session_load flag (optional; without at least 3 the flag is not evaluated).
+    load_history: weekly load history for the high_weekly_load flag (optional, contract section 4.11):
+    {"this_week": [AU of earlier runs this week], "previous_weeks": [AU per complete week, oldest first]}.
 
     hr_files may be a Sensor Logger export folder, a file inside one, a zipped export
     (as the server stores dashboard uploads), or a lone HR CSV. Zips are unpacked into a
@@ -141,7 +141,7 @@ def analyse_run(pod_files: list[dict] | None = None, hr_files: list[dict] | None
 def _analyse_run(_tmp: Path, pod_files: list[dict] | None = None, hr_files: list[dict] | None = None, *,
                 phone_export_dirs: list[str | Path] | None = None, run_notes: dict | None = None,
                 run_id: str | None = None, label: str | None = None,
-                config: Config | str | Path | None = None, load_history: list[float] | None = None) -> dict:
+                config: Config | str | Path | None = None, load_history: dict | None = None) -> dict:
     cfg = config if isinstance(config, Config) else load_config(config)
     notes = dict(run_notes or {})
     pod_files = pod_files or []

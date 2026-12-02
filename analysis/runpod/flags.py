@@ -62,26 +62,36 @@ def hard_session(run: dict, c: dict) -> dict:
                  basis="source", source=src, values={"rpe": rpe}, threshold={"rpe_min": t})
 
 
-def high_session_load(run: dict, history: list[float] | None, c: dict) -> dict:
-    label = "Session load above this runner's usual"
+def high_weekly_load(run: dict, history: dict | None, c: dict) -> dict:
+    """Weekly load (0.8.0, App request, Imran's decision 2 Dec): this week's load so far, including this
+    run, against the median of the previous complete weeks. The server sums the loads, with Monday to
+    Sunday weeks in Europe/London; the pipeline does not know other runs' dates (contract section 4.11)."""
+    label = "Load this week above this runner's usual week"
+    n, need = c["weekly_lookback"], c["weekly_min_weeks"]
+    thr = {"lookback_weeks": n, "min_weeks": need}
     load = run.get("session_load_au")
-    need = c["load_history_min_runs"]
-    hist = [float(x) for x in (history or []) if x is not None]
     if load is None:
-        return _flag("high_session_load", label, None, "No session load (needs RPE and duration).", basis="ours")
-    if len(hist) < need:
-        return _flag("high_session_load", label, None,
-                     f"Session load was {load} AU; at least {need} earlier runs with a load are needed to compare "
-                     f"(have {len(hist)}).", basis="ours", values={"session_load_au": load, "earlier_runs": len(hist)},
-                     threshold={"min_earlier_runs": need})
-    med = round(float(np.median(hist)), 1)
-    k = c["load_vs_median_factor"]
-    trig = load > k * med
-    return _flag("high_session_load", label, trig,
-                 f"Session load was {load} AU against a median of {med} AU over {len(hist)} earlier runs; the flag is "
-                 f"raised above {k} times the median.", basis="ours",
-                 values={"session_load_au": load, "median_earlier_au": med, "earlier_runs": len(hist)},
-                 threshold={"factor_of_median": k})
+        return _flag("high_weekly_load", label, None, "No session load for this run (needs RPE and duration).",
+                     basis="ours", threshold=thr)
+    if not isinstance(history, dict):
+        return _flag("high_weekly_load", label, None, "No weekly load history was given.", basis="ours",
+                     values={"this_run_au": load}, threshold=thr)
+    earlier = [float(x) for x in (history.get("this_week") or []) if x is not None]
+    weeks = [float(x) for x in (history.get("previous_weeks") or []) if x is not None][-n:]
+    week = round(load + sum(earlier), 1)
+    vals = {"this_run_au": load, "week_so_far_au": week, "earlier_runs_this_week": len(earlier),
+            "previous_weeks_au": weeks}
+    if len(weeks) < need:
+        return _flag("high_weekly_load", label, None,
+                     f"This week's load so far is {week} AU; at least {need} earlier complete weeks are needed to "
+                     f"compare (have {len(weeks)}).", basis="ours", values=vals | {"weeks_used": len(weeks)},
+                     threshold=thr)
+    med = round(float(np.median(weeks)), 1)
+    trig = week > med
+    return _flag("high_weekly_load", label, trig,
+                 f"This week's load so far is {week} AU against a median of {med} AU over the previous "
+                 f"{len(weeks)} weeks; the flag is raised above the median.", basis="ours",
+                 values=vals | {"median_previous_weeks_au": med, "weeks_used": len(weeks)}, threshold=thr)
 
 
 def contact_time_rose(M: dict) -> dict:
@@ -161,9 +171,9 @@ def low_confidence(M: dict, caveats: list[str], relationship: dict | None, c: di
 
 
 def build_flags(metrics_list: list[dict], run: dict, windows: dict, caveats: list[str], relationship: dict | None,
-                cfg: Config, load_history: list[float] | None = None) -> list[dict]:
+                cfg: Config, load_history: dict | None = None) -> list[dict]:
     M = {m["id"]: m for m in metrics_list}
     c = cfg["flags"]
-    return [hr_drift(M, windows, c), hard_session(run, c), high_session_load(run, load_history, c),
+    return [hr_drift(M, windows, c), hard_session(run, c), high_weekly_load(run, load_history, c),
             contact_time_rose(M), asymmetry_high(M, c), asymmetry_grew(M),
             low_confidence(M, caveats, relationship, c)]

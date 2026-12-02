@@ -42,12 +42,18 @@ def test_hard_session_at_rpe_7(cfg):
     assert flags_for([], {}, cfg=cfg)["hard_session"]["triggered"] is None
 
 
-def test_high_session_load_needs_history(cfg):
+def test_high_weekly_load_against_median_of_previous_weeks(cfg):
     run = {"session_load_au": 300}
-    assert flags_for([], run, cfg=cfg, history=[200, 250])["high_session_load"]["triggered"] is None
-    f = flags_for([], run, cfg=cfg, history=[200, 250, 280])["high_session_load"]
-    assert f["triggered"] is True and f["values"]["median_earlier_au"] == 250.0
-    assert flags_for([], run, cfg=cfg, history=[300, 320, 400])["high_session_load"]["triggered"] is False
+    wk = lambda this, prev: flags_for([], run, cfg=cfg, history={"this_week": this, "previous_weeks": prev})
+    assert wk([], [900])["high_weekly_load"]["triggered"] is None                  # 1 week < 2
+    f = wk([400, 350], [0, 900, 1000, 1200, 1100])["high_weekly_load"]             # last 4: median 1050
+    assert f["values"]["median_previous_weeks_au"] == 1050.0 and f["values"]["weeks_used"] == 4
+    assert f["values"]["week_so_far_au"] == 1050.0 and f["triggered"] is False     # equal is not above
+    assert wk([400, 351], [900, 1000, 1200, 1100])["high_weekly_load"]["triggered"] is True
+    assert wk([], [0, 0])["high_weekly_load"]["triggered"] is True                 # empty weeks count as 0
+    assert flags_for([], run, cfg=cfg, history=[200, 250, 280])["high_weekly_load"]["triggered"] is None
+    assert flags_for([], {}, cfg=cfg, history={"this_week": [], "previous_weeks": [1, 2]})[
+        "high_weekly_load"]["triggered"] is None
 
 
 def ct(side, v, lo, hi):
@@ -88,7 +94,8 @@ def test_low_confidence_from_slip_stops_and_short_stretch(cfg):
 
 def test_flag_reasons_use_only_numbers_in_the_flag(cfg):
     fl = build_flags(hr(150, 154) + [ct("left", 1.1, 0.7, 2.2), si("early", -6.6), si("late", -6.9)],
-                     {"rpe": 7, "session_load_au": 300}, WIN, [], {"n_minutes": 20}, cfg, [200, 250, 280])
+                     {"rpe": 7, "session_load_au": 300}, WIN, [], {"n_minutes": 20}, cfg,
+                     {"this_week": [120], "previous_weeks": [200, 250, 280]})
     for f in fl:
         allowed = numbers_in({k: v for k, v in f.items() if k not in ("reason", "source", "label")})
         bad = [x for x in numbers_in(f["reason"]) if x not in allowed]
@@ -110,11 +117,11 @@ def test_asymmetry_change_ci_brackets_a_real_increase(cfg):
 
 def test_flags_in_analysis_json_and_llm_input(tmp_path, cfg):
     exp = make_sensor_logger_export(tmp_path / "Threshold_Run_-2026-10-27_06-53-47")
-    out = analyse_run(phone_export_dirs=[exp], run_notes={"rpe": 7}, config=cfg, load_history=[100, 120])
+    out = analyse_run(phone_export_dirs=[exp], run_notes={"rpe": 7}, config=cfg, load_history={"this_week": [100], "previous_weeks": [120, 140]})
     json.dumps(out)
     if out["metrics"]:
         ids = [f["id"] for f in out["flags"]]
-        assert ids == ["hr_drift", "hard_session", "high_session_load", "contact_time_rose", "asymmetry_high",
+        assert ids == ["hr_drift", "hard_session", "high_weekly_load", "contact_time_rose", "asymmetry_high",
                        "asymmetry_grew", "low_confidence"]
         assert {f["id"]: f["triggered"] for f in out["flags"]}["hard_session"] is True
         assert out["llm_input"]["flags"]

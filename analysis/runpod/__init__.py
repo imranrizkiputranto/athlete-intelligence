@@ -5,4 +5,4 @@ Usage:  from runpod.decode import decode, read_header, summarise   (Firmware thr
         python -m runpod run <run folder>                        (from analysis/)
 """
 
-__version__ = "0.7.1"
+__version__ = "0.8.0"

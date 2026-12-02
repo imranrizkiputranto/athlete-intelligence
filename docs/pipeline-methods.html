@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pipeline Methods in Depth</title>
 <!--
-  In-depth methods of the Running Pod analysis pipeline (runpod 0.7.0): every stage with its
+  In-depth methods of the Running Pod analysis pipeline (runpod 0.8.0): every stage with its
   equations, settings (analysis/config/pipeline.toml), the papers each rule comes from (page
   numbers as in the claim ledgers of docs/analysis-design.md sections 7 to 9) and the tests that
   check it. Companion to pipeline-explainer.html (the overview). Self-contained, works offline;
@@ -104,7 +104,7 @@
 
 <main>
 <header id="about">
-  <div class="eyebrow">Load-Aware Run Coach · DESE71003 · pipeline 0.7.0 · methods</div>
+  <div class="eyebrow">Load-Aware Run Coach · DESE71003 · pipeline 0.8.0 · methods</div>
   <h1>The pipeline in depth</h1>
   <p class="lede">Every stage of the analysis pipeline, with the equations it computes, the settings it uses, where each rule comes from, and how it was tested. Written so a reader can check or reproduce any number the pipeline produces.</p>
   <a class="back" href="pipeline-explainer.html">← Back to the overview</a>
@@ -350,7 +350,7 @@
   <tr><th>Flag</th><th>Triggered when</th><th>Basis</th></tr>
   <tr><td><code>hr_drift</code></td><td>(7.2), with a level</td><td><span class="src p">SM22</span></td></tr>
   <tr><td><code>hard_session</code></td><td>session RPE ≥ 7</td><td><span class="src p">FO01 Fig. 1</span> 7 = "Very Hard" on the modified CR-10 scale; a scale label, not a validated cut-off</td></tr>
-  <tr><td><code>high_session_load</code></td><td>RPE × minutes above the median of at least 3 earlier runs (<code>load_history</code>)</td><td><span class="src o">ours</span>; FO01 gives the load formula but no cut-off, and monotony and strain need a week of daily loads</td></tr>
+  <tr><td><code>high_weekly_load</code> (0.8.0)</td><td>this week's load so far (Monday to Sunday, Europe/London; RPE × minutes summed, this run included) above the median of the previous 4 complete weeks; weeks without runs count as 0; not evaluated with fewer than 2 weeks</td><td><span class="src o">ours</span>, replacing a per-session comparison (Imran, 2 Dec); FO01 gives the load formula but no cut-off, and monotony and strain need a week of daily loads</td></tr>
   <tr><td><code>contact_time_rose</code></td><td>the whole 95% CI of the late vs early contact-time change above 0, either foot</td><td><span class="src o">ours</span>; direction from AP21 (contact time increases with fatigue, 17 of 20 studies significant); no magnitude available</td></tr>
   <tr><td><code>asymmetry_high</code></td><td>|SI| ≥ 15% in the early or late window</td><td><span class="src p">G18 p.623</span>, the commonly used threshold; it comes from strength tests (Knapik 1991, not read) and the authors question it, so weak for gait</td></tr>
   <tr><td><code>asymmetry_grew</code></td><td>the whole 95% CI of |SI late| − |SI early| above 0</td><td><span class="src o">ours</span>; CI by bootstrapping each foot in each window (own random generator, so other results are unchanged)</td></tr>
