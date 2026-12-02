@@ -184,7 +184,7 @@ function Rq5({ streams }: { streams: Rq5StreamRow[] }) {
   return (
     <div className="stack" style={{ gap: 24 }}>
       <div className="card statline" style={{ ["--cols" as string]: 4 }}>
-        <Stat value={used.length} label="Phone recordings" sub={`${new Set(used.map((r) => r.run_id)).size} runs`} />
+        <Stat value={used.length} label="Phone recordings" sub={(() => { const n = new Set(used.map((r) => r.run_id)).size; return `${n} run${n === 1 ? "" : "s"}`; })()} />
         <Stat value={total("missing_messages")} label="Batches lost" sub={`of ${total("batches") + total("missing_messages")} sent`} />
         <Stat value={delay != null ? `${delay.toFixed(2)} s` : "–"} label="Batch delay" sub="median across recordings" />
         <Stat value={fmtDuration(toResult)} label="End of run to result" sub="median, includes the 2 min wait" />

@@ -17,6 +17,12 @@ import RunPage from "./pages/RunPage";
 import SystemLog from "./pages/SystemLog";
 import Evaluation from "./pages/Evaluation";
 
+// Screenshots for the report's appendix: "?capture=wide" on any page lifts the content width limit,
+// so wide tables (evaluation) show every column instead of scrolling inside their card.
+if (new URLSearchParams(window.location.search).get("capture") === "wide") {
+  document.documentElement.dataset.capture = "wide";
+}
+
 /** Scroll to #hash after navigation, or to the top on a new page. */
 function ScrollManager() {
   const { pathname, hash } = useLocation();

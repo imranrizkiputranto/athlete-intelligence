@@ -384,3 +384,6 @@ mark.num-bad { background: transparent; color: var(--bad); border-bottom: 2px da
 /* Contact time for both feet in a stat tile: one foot per line (run page, phone width). */
 .big.ct-pair { display: grid; gap: 2px; font-size: clamp(24px, 5vw, 44px); }
 .run-card .big.ct-pair { font-size: inherit; }
+
+/* Appendix screenshots (main.tsx, ?capture=wide): content as wide as the window. */
+:root[data-capture="wide"] { --maxw: 100%; }

@@ -187,6 +187,31 @@ On the 3 min Wi-Fi attempt the same phones gave 100.09, 99.85 and 99.43/s, longe
 
 ## 5. Figures available or worth making
 
+**Appendix screenshots (2 Dec), `docs/figures/appendix/`:** taken from the hosted, read-only dashboard as the examiner sees it (Railway data of 2 Dec), at 2× resolution; evaluation tables at 1920 px with `?capture=wide` so every column shows. Suggested captions:
+
+| File | Caption |
+| :--- | :--- |
+| `A01-landing-hero.png` | Landing page: project summary and the latest session (29 Nov) |
+| `A02-landing-how-it-works.png` | The six stages: record, stream, store, analyse, explain, rate |
+| `A03-landing-check-a-run.png` | Latest run checked: top finding, left contact time +6.3 % late vs early |
+| `A04-landing-research-questions.png` | The five research questions (v0.5) |
+| `A05-landing-architecture.png` | Data flow and protocol stack with the reason for each layer |
+| `A06-training-feed.png` | Training feed: runs newest first, with totals and session load |
+| `A07-run-29nov-header-stats.png` | 29 Nov tempo run: headline metrics (contact time per foot, HR, drift, cadence) |
+| `A08` | Reserved: the run overview (LLM), to capture once the overviews are regenerated under `overview-v0.3` |
+| `A09-run-29nov-early-vs-late.png` | Early vs late at matched speed (10.5 km/h), with 95 % intervals |
+| `A10`, `A11`, `A12`, `A13` (`run-29nov-*`) | Contact time per foot, asymmetry (right vs left), heart rate and cadence over the run, early and late windows shaded |
+| `A14-run-24nov-heart-rate-stops.png`, `A15-run-24nov-contact-time-stops.png` | 24 Nov run with five stops (phones re-strapped): stops shaded; windows split around them |
+| `A16-run-29nov-data-files.png` | The three streamed recordings rebuilt into files (about 88 MB each) |
+| `A17-run-29nov-data-quality.png` | Quality per stream: samples, duration, rate (99.4 to 99.8 Hz motion, 1.0 Hz HR), samples kept |
+| `A18-evaluation-exports.png` | CSV exports for RQ3 to RQ5 |
+| `A19-evaluation-rq3.png` | RQ3: late-vs-early change against session load, three runs (descriptive only) |
+| `A20-evaluation-rq4.png` | RQ4: LLM calls by model and prompt version: 13 calls, 337 numbers checked, 2 rounded, 0 invented |
+| `A21-evaluation-rq5.png` | RQ5: the 29 Nov streamed run: 0 of 5,815 batches lost, median delay 0.20 s, 2 min 59 s from end of run to result; left foot 4 gaps (8.72 s) |
+| `A22-system-log.png` | System log: manual uploads (22 and 24 Nov) and processing times |
+
+Not shown on purpose: write controls (hidden on the hosted site). Older figures in `docs/figures/` (1 and 2 Dec) predate the hosted build; `2026-12-02-run-29nov-desktop.png` shows the superseded `overview-v0.1` text.
+
 None are saved yet. Worth capturing from `http://localhost:5173` in both themes:
 
 - Training feed (`/runs`): run cards with headline metrics and sparkline.
