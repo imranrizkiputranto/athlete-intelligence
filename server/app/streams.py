@@ -16,7 +16,7 @@
         not processed.
         |
     process: once no other recording in the same window is still open, process_run (feet as
-        pod_files, HR as hr_files), then the LLM explanation if OpenRouter is configured.
+        pod_files, HR as hr_files), then the LLM overview if OpenRouter is configured.
     regroup: POST /api/streams/regroup detaches the recordings of given runs, deletes those runs
         and sweeps again, so runs grouped under an older rule are rebuilt.
 
@@ -42,7 +42,7 @@ from starlette.concurrency import run_in_threadpool
 from .config import settings
 from .db import get_db, new_id, now
 from .roles import ROLES
-from .services import explain_run, new_run, process_run
+from .services import new_run, process_run
 
 log = logging.getLogger("runpod")
 _lock = asyncio.Lock()
@@ -319,13 +319,8 @@ async def _sweep(at: datetime) -> dict:
         if still_open:  # another phone of this run is still sending: process once, when it ends
             report["waiting"].append(run_id)
             continue
-        await process_run(run_id)
+        await process_run(run_id)  # also writes the overview (services.process_run)
         report["processed"].append(run_id)
-        if settings.stream_auto_explain and settings.openrouter_api_key:
-            try:
-                await explain_run(run_id)
-            except Exception:  # the run is processed; the explanation can be asked for on the dashboard
-                log.warning("automatic explanation failed for %s", run_id, exc_info=True)
     return report
 
 

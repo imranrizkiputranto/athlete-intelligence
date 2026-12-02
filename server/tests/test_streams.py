@@ -14,6 +14,7 @@ os.environ.setdefault("MONGO_DB", "runpod_test")
 os.environ.setdefault("PIPELINE_MODE", "fixture")
 os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="runpod-test-"))
 os.environ.setdefault("STREAM_SWEEP_S", "0")
+os.environ.setdefault("AUTO_OVERVIEW", "false")
 
 import pandas as pd  # noqa: E402
 import pytest  # noqa: E402

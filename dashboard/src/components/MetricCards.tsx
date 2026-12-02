@@ -46,15 +46,10 @@ export function EarlyLate({ metrics }: { metrics: Metric[] }) {
   return (
     <div className="metrics">
       {rows.map((c) => {
-        const head = c.change ?? c.late ?? c.early!;
         const side = c.side === "left" ? " · left" : c.side === "right" ? " · right" : "";
-        const caveats = [...new Set([...(c.change?.caveats ?? []), ...(c.early?.caveats ?? []), ...(c.late?.caveats ?? [])])];
         return (
           <div className="card metric" key={c.key}>
-            <div className="row between" style={{ gap: 8 }}>
-              <span className="label">{quantityLabel(c.quantity)}{side}</span>
-              <StatusBadge m={head} />
-            </div>
+            <span className="label">{quantityLabel(c.quantity)}{side}</span>
             {c.change ? (
               <span className="big">
                 <span className={c.change.value != null && c.change.value > 0 ? "up" : ""}>{signed(c.change)}</span>
@@ -63,7 +58,6 @@ export function EarlyLate({ metrics }: { metrics: Metric[] }) {
             ) : <span className="big">–</span>}
             {c.change?.ci95 && <span className="label">95% interval {c.change.ci95[0]} to {c.change.ci95[1]} {c.change.unit}</span>}
             {c.early?.value != null && c.late?.value != null && <Bars early={c.early.value} late={c.late.value} unit={c.early.unit} />}
-            {caveats.length > 0 && <p className="small muted">{caveats.map(caveatText).join(" ")}</p>}
           </div>
         );
       })}

@@ -4,9 +4,10 @@ Privacy: only the analysis's `llm_input` block is sent (findings, the metrics th
 caveats, what was not measured, and the date): no raw samples, series, device IDs or
 wall-clock times. It is still health data sent to a third party; part of the evaluation.
 
-Who writes the words (Imran, 13 Nov): the Pipeline writes the findings; the model refines
-and tailors them for the runner but may not add, change or round numbers, or add causes.
-Both texts are kept, so they can be compared.
+Who writes the words: the Pipeline computes the metrics, findings and flags; the model words
+them for the runner (since 2 Dec an automatic overview with the next-session recommendation,
+CTI-13 folded into CTI-15) but may not add, change or round numbers, add causes or re-decide a
+flag. Static context goes in the system prompt, the session's data in the user message.
 
 Checkability: check_numbers() finds every number in the reply and looks for it in
 `llm_input`. Exact matches pass; a match only after rounding is flagged as "rounded"
@@ -23,27 +24,52 @@ import httpx
 
 from .config import settings
 
-PROMPT_VERSION = "explain-v0.3"
+PROMPT_VERSION = "overview-v0.1"
 
-SYSTEM_PROMPT = """You write for the runner who did this session. You receive what a data pipeline computed from motion sensors and a heart-rate strap: its findings, the metrics behind them, caveats, what was not measured, and rules.
+# Static context (Imran, 2 Dec): what is measured and why, the flag thresholds with their evidence,
+# and how to write. It is identical for every run, so RQ4 compares like with like; the session's
+# own numbers arrive only in the user message. Thresholds must match analysis/config/pipeline.toml
+# [flags] (checked by tests/test_api.py::test_prompt_thresholds_match_pipeline). Sources: the
+# Pipeline thread's note of 1 Dec (contract section 4.11, docs/report-notes/pipeline.md section 8)
+# and the Foot Pod Evidence Scan of 23 Oct (Riazati et al. 2022 for recovery).
+SYSTEM_PROMPT = """You are the coaching voice of Running Pod. You write for the runner who did this session, in plain British English. The user message holds one session's data, computed by a data pipeline from two phones laced to the shoes (about 100 samples a second) and a heart-rate strap: the run, the early and late comparison windows, the pipeline's findings, the metrics behind them, caveats, what was not measured, and flags for the next-session recommendation.
 
-Your job is to refine and tailor the pipeline's findings for the runner: put the most useful first, use plain language, link related findings, and answer the runner's question.
+What is measured and why
+- Ground contact time: how long each foot stays on the ground in each step. It is the most consistent running-fatigue marker: it rose in 17 of 20 studies that found a significant change (Apte et al. 2021). It is compared between an early and a late window of the run at the same pace, as the median in each window and the percentage change with a 95% confidence interval. This method reads about 15 ms shorter than a force plate, so the change within a run matters more than the absolute value.
+- Left vs right asymmetry: the symmetry index, (right minus left) divided by their mean, in %. A negative value means the left foot stays on the ground longer. Its change is its size late minus its size early, in percentage points. Asymmetry rose over a 5 km race in a study with a sensor on each foot (Mason et al. 2025).
+- Heart rate and heart-rate drift: mean heart rate in the same two windows. Drift means heart rate rising while the pace stays the same, a sign of growing effort.
+- Cadence: steps per minute. Across studies it changes with fatigue inconsistently (Apte et al. 2021), so it is context, not a fatigue marker.
+- Session load: session RPE (0 to 10, CR-10 scale) multiplied by minutes, in arbitrary units (AU) (Foster et al. 2001).
+- Pace matching: early and late are compared at the same treadmill speed when the runner entered it, otherwise at a similar cadence, which is weaker evidence.
+- Not measured: flight time (it would need both phones aligned to within a few milliseconds), outdoor speed, foot angle and recovery markers.
 
-Rules:
-1. Only use numbers that appear in the data, copied exactly with their units. Never add, change, round or calculate a number.
-2. Do not add causes or explanations that the findings do not state. No diagnosis and no medical advice.
-3. If the runner asks about something listed as not available, or not in the data, say it was not measured.
-4. Mention caveats that affect how far a finding can be trusted, and reflect each finding's confidence.
-5. Never mention JSON, field names, metric IDs or finding IDs. Write plain British English.
-6. Also follow the "rules" given in the data.
-7. At most three short paragraphs and 200 words."""
+The flags (in the data each flag is true, false, or null when it could not be evaluated)
+- hr_drift: late mean heart rate divided by early mean heart rate at the same pace is 1.025 or more. Levels: low below 1.1, moderate 1.1 to below 1.2, high 1.2 or more. Source: Smyth et al. 2022, from marathon data; the authors call these cut-offs arbitrary.
+- hard_session: session RPE of 7 or more ("Very Hard"). Source: Foster et al. 2001, validated in cyclists and basketball players, not runners.
+- high_session_load: session load above 1.0 times the median of this runner's earlier runs; it needs at least 3 earlier runs. A project choice.
+- contact_time_rose: the 95% confidence interval of either foot's late vs early change lies wholly above 0. A project choice; the direction is backed by Apte et al. 2021.
+- asymmetry_high: the size of the symmetry index is 15% or more in either window. Source: Glassbrook et al. 2018, a threshold from strength tests whose use for running is questioned.
+- asymmetry_grew: the 95% confidence interval of the asymmetry change lies wholly above 0. A project choice.
+- low_confidence: a foot phone moved, a jump marker is missing, there were 3 or more stops, or the longest steady stretch was under 15 minutes. When it is true, soften the advice and say why.
 
-# Suggested questions on the dashboard. Fixed presets keep the RQ4 evaluation
-# comparable across runs; free-typed questions come later (kickoff item 6).
+Recovery
+After an interval run, most masters club runners in one study of 20 runners had recovered within 24 h, but some had not (Riazati et al. 2022). Recovery is individual and best judged against the runner's own usual state. Never give a recovery time of your own.
+
+Rules
+1. Use only numbers that appear in the data or in this message, copied exactly with their units. Never add, change, round or calculate a number.
+2. Base the recommendation only on the flags. Do not add, drop or re-decide a flag. A null flag was not evaluated: say so when it matters.
+3. Do not add causes the data does not state. No diagnosis and no medical advice: this is training guidance.
+4. Mention a caveat only when it changes how far a result can be trusted.
+5. Never mention JSON, field names or the ids of flags, metrics or findings. Write for a runner, not an analyst.
+6. If asked about something that was not measured, say it was not measured."""
+
+# Static questions. "overview" is generated automatically once a run is processed and is shown at
+# the top of the run page; the others are follow-ups the runner can pick.
 PRESET_QUESTIONS: dict[str, str] = {
-    "explain": "Explain this session to me: how it went overall, what changed from the early to the late part of the run, and how much to trust the data.",
+    "overview": "Give me an overview of this session in four short parts, each starting with its heading on its own line: How it went (time running, heart rate, cadence and each foot's contact time); What changed late in the run (contact time, asymmetry and heart rate, early vs late, and which flags were raised with the threshold each uses); What it means (how hard the session was, from RPE and session load if given, and what the flags together say about fatigue); Next session and recovery (one recommendation based only on the flags, and recovery as described in your instructions). At most 250 words.",
     "late_change": "What changed between the early and the late part of my run?",
     "data_quality": "How reliable is the data from this run, and what should I be careful about?",
+    "next_session": "What should my next session be, and why?",
 }
 
 
@@ -59,7 +85,7 @@ def llm_view(analysis: dict) -> dict:
     return block
 
 
-def build_messages(analysis: dict, question: str = PRESET_QUESTIONS["explain"]) -> list[dict]:
+def build_messages(analysis: dict, question: str = PRESET_QUESTIONS["overview"]) -> list[dict]:
     payload = json.dumps(llm_view(analysis), indent=1, ensure_ascii=False)
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -97,7 +123,8 @@ def check_numbers(text: str, analysis: dict) -> dict:
     """Match every number in the reply against llm_input: exact, rounded, or not found.
     Signs are ignored because findings may give a change as an absolute value with the
     direction in words (contract change log, 13 Nov)."""
-    known = _walk(llm_view(analysis))
+    known = _walk(llm_view(analysis)) + [("instructions (static context)", float(m.group(0)))
+                                           for m in TEXT_NUM_RE.finditer(SYSTEM_PROMPT)]
     items = []
     for m in NUM_RE.finditer(text):
         raw = m.group(0)
@@ -122,9 +149,10 @@ class LlmNotConfigured(RuntimeError):
     pass
 
 
-async def explain(analysis: dict, question_id: str = "explain") -> dict:
+async def explain(analysis: dict, question_id: str = "overview") -> dict:
     if not settings.openrouter_api_key or not settings.openrouter_model:
-        raise LlmNotConfigured("Set OPENROUTER_API_KEY and OPENROUTER_MODEL in server/.env")
+        raise LlmNotConfigured("No OpenRouter key on the server: set OPENROUTER_API_KEY (server/.env locally, "
+                               "the api service's variables on Railway)")
     question = PRESET_QUESTIONS[question_id]
     messages = build_messages(analysis, question)
     body = {"model": settings.openrouter_model, "messages": messages, "temperature": 0.2,

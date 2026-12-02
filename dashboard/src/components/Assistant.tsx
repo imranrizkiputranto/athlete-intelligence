@@ -1,6 +1,8 @@
 // Run assistant (RQ4), after the "Ask me anything" pattern in Imran's design system.
-// Suggested questions call the real model through the server; the thinking steps
-// track the real request, and the reply streams in word by word once it arrives.
+// Since 2 Dec (CTI-15) it opens with the run overview: written by the server when the run is
+// processed and stored, so a visit reads it instead of calling the model again. If none is
+// stored for the current analysis (no key on the server then, or it failed), the page asks once.
+// Follow-up questions call the real model; the reply streams in word by word once it arrives.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../api";
 import type { Explanation, Question } from "../types";
@@ -101,12 +103,18 @@ interface Props {
   hasAnalysis: boolean;
   history: Explanation[];
   onChange: () => void;
+  /** Overview stored for the current analysis, if any. */
+  overview?: Explanation;
+  /** The server is probably still writing the overview (run processed moments ago): wait, don't ask. */
+  overviewPending?: boolean;
 }
 
-export default function Assistant({ runId, hasAnalysis, history, onChange }: Props) {
+const OVERVIEW_LABEL = "Overview of this run";
+
+export default function Assistant({ runId, hasAnalysis, history, onChange, overview, overviewPending }: Props) {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [turns, setTurns] = useState<Turn[]>(() =>
-    [...history].reverse().filter((e) => e.text || e.error).map((e) => ({
+    [...history].reverse().filter((e) => (e.text || e.error) && e.question_id !== "overview").map((e) => ({
       key: e.id, question: e.question ?? "Explain this session to me.", status: e.text ? "done" : "error",
       step: STEPS.length, thoughtS: e.latency_ms ? Math.max(1, Math.round(e.latency_ms / 1000)) : undefined,
       exp: e.text ? e : undefined, error: e.error,
@@ -117,16 +125,36 @@ export default function Assistant({ runId, hasAnalysis, history, onChange }: Pro
   const busy = turns.some((t) => t.status === "thinking" || t.status === "streaming");
 
   useEffect(() => { api.questions().then(setQuestions).catch(() => setQuestions([])); }, []);
+
+  // The overview is its own block at the top. Ask for it only when none is stored and the server
+  // is not about to store one.
+  const [ov, setOv] = useState<Turn | null>(() => overview
+    ? { key: overview.id, question: OVERVIEW_LABEL, status: "done", step: STEPS.length, exp: overview,
+        thoughtS: overview.latency_ms ? Math.max(1, Math.round(overview.latency_ms / 1000)) : undefined }
+    : null);
+  useEffect(() => {
+    if (overview) setOv((t) => (t?.exp?.id === overview.id ? t : { key: overview.id, question: OVERVIEW_LABEL, status: "done", step: STEPS.length, exp: overview }));
+  }, [overview]);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!hasAnalysis || overview || overviewPending || asked.current) return;
+    asked.current = true;
+    void ask({ id: "overview", text: OVERVIEW_LABEL }, true);
+  }, [hasAnalysis, overview, overviewPending]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => timers.current.forEach((t) => clearInterval(t)), []);
 
-  const patch = (key: string, p: Partial<Turn>) => setTurns((ts) => ts.map((t) => (t.key === key ? { ...t, ...p } : t)));
-
-  async function ask(q: Question) {
+  async function ask(q: Question, isOverview = false) {
     const key = `t${Date.now()}`;
     const t0 = performance.now();
-    setTurns((ts) => [...ts, { key, question: q.text, status: "thinking", step: 0 }]);
+    // Both the overview block and the follow-up turns use the same update path.
+    const upd = (f: (t: Turn) => Turn) => (isOverview
+      ? setOv((t) => (t && t.key === key ? f(t) : t))
+      : setTurns((ts) => ts.map((t) => (t.key === key ? f(t) : t))));
+    const patch = (_k: string, p: Partial<Turn>) => upd((t) => ({ ...t, ...p }));
+    const first: Turn = { key, question: q.text, status: "thinking", step: 0 };
+    if (isOverview) setOv(first); else setTurns((ts) => [...ts, first]);
     const stepTimer = window.setInterval(() => {
-      setTurns((ts) => ts.map((t) => (t.key === key && t.status === "thinking" && t.step < WAIT_STEP ? { ...t, step: t.step + 1 } : t)));
+      upd((t) => (t.status === "thinking" && t.step < WAIT_STEP ? { ...t, step: t.step + 1 } : t));
     }, STEP_MS);
     timers.current.push(stepTimer);
     try {
@@ -141,12 +169,11 @@ export default function Assistant({ runId, hasAnalysis, history, onChange }: Pro
       } else {
         patch(key, { status: "streaming", thoughtS, exp, words: 0 });
         const streamTimer = window.setInterval(() => {
-          setTurns((ts) => ts.map((t) => {
-            if (t.key !== key) return t;
+          upd((t) => {
             const words = (t.words ?? 0) + 1;
             if (words >= total) { clearInterval(streamTimer); return { ...t, words: total, status: "done" }; }
             return { ...t, words };
-          }));
+          });
         }, WORD_MS);
         timers.current.push(streamTimer);
       }
@@ -164,58 +191,70 @@ export default function Assistant({ runId, hasAnalysis, history, onChange }: Pro
     setTyped("");
     const key = `t${Date.now()}`;
     setTurns((ts) => [...ts, { key, question: text, status: "thinking", step: 0 }]);
-    window.setTimeout(() => patch(key, { status: "resting", thoughtS: 1 }), reducedMotion() ? 300 : STEP_MS * 1.5);
+    window.setTimeout(() => setTurns((ts) => ts.map((t) => (t.key === key ? { ...t, status: "resting", thoughtS: 1 } : t))),
+      reducedMotion() ? 300 : STEP_MS * 1.5);
   }
+
+  const answer = (t: Turn, retry?: () => void) => {
+    const words = (t.exp?.text ?? "").split(/(\s+)/);
+    return (
+      <div className="a-answer">
+        <Thinking turn={t} />
+        {t.status === "streaming" && (
+          <div className="a-text">{words.slice(0, (t.words ?? 0) * 2).join("")}<span className="caret" aria-hidden="true" /></div>
+        )}
+        {t.status === "done" && t.exp && (<><Checked e={t.exp} /><Meta e={t.exp} onRated={onChange} /></>)}
+        {t.status === "error" && (
+          <div className="resting fade-up">
+            {/* The server says "LLM call failed" only when the model itself failed (routes/explain.py, 502). */}
+            {(t.error ?? "").startsWith("LLM call failed")
+              ? <p className="small"><strong>The model did not answer.</strong> Free models are sometimes busy; try again in a moment.</p>
+              : <p className="small"><strong>The server could not answer.</strong></p>}
+            <p className="label">{t.error}</p>
+            {retry && <button type="button" className="btn btn--sm" onClick={retry}><Icon.refresh /> Try again</button>}
+          </div>
+        )}
+        {t.status === "resting" && (
+          <div className="resting fade-up">
+            <p className="small"><strong>Free-form questions are coming soon.</strong> For now, try one of the suggested questions: each one is checked against this run's data.</p>
+          </div>
+        )}
+      </div>
+    );
+  };
+  const regenerate = () => ask({ id: "overview", text: OVERVIEW_LABEL }, true);
+  const followUps = questions.filter((q) => q.id !== "overview");
 
   return (
     <section className="assistant" aria-labelledby="assistant-title">
       <header className="a-head">
         <Spark />
-        <strong id="assistant-title">{turns.length ? "Ask next" : "Ask about this run"}</strong>
-        <span className="label">Answers from this run's metrics</span>
+        <strong id="assistant-title">Run overview</strong>
+        <span className="label">Written from this run's metrics and flags · guidance, not medical advice</span>
+        {ov?.status === "done" && (
+          <button type="button" className="btn btn--sm btn--ghost" style={{ marginLeft: "auto" }} disabled={busy} onClick={regenerate}>
+            <Icon.refresh /> Regenerate
+          </button>
+        )}
       </header>
 
       <div className="a-body">
         <div className="a-turns" aria-live="polite">
-          {turns.length === 0 && (
-            <div className="a-row">
-              <Spark />
+          <div className="a-row">
+            <Spark />
+            {ov ? answer(ov, regenerate) : (
               <p className="muted">
-                {hasAnalysis
-                  ? "Pick a question below. I only see this run's computed metrics, never the raw sensor data, and every number I quote is checked against them."
-                  : "This run has no analysis yet. Questions open up once the pipeline has processed it."}
+                {!hasAnalysis ? "This run has no analysis yet. The overview appears once the pipeline has processed it."
+                  : "Writing the overview of this run…"}
               </p>
+            )}
+          </div>
+          {turns.map((t) => (
+            <div key={t.key} className="stack-sm" style={{ gap: 16 }}>
+              <p className="a-user">{t.question}</p>
+              <div className="a-row"><Spark />{answer(t)}</div>
             </div>
-          )}
-          {turns.map((t) => {
-            const words = (t.exp?.text ?? "").split(/(\s+)/);
-            return (
-              <div key={t.key} className="stack-sm" style={{ gap: 16 }}>
-                <p className="a-user">{t.question}</p>
-                <div className="a-row">
-                  <Spark />
-                  <div className="a-answer">
-                    <Thinking turn={t} />
-                    {t.status === "streaming" && (
-                      <div className="a-text">{words.slice(0, (t.words ?? 0) * 2).join("")}<span className="caret" aria-hidden="true" /></div>
-                    )}
-                    {t.status === "done" && t.exp && (<><Checked e={t.exp} /><Meta e={t.exp} onRated={onChange} /></>)}
-                    {t.status === "error" && (
-                      <div className="resting fade-up">
-                        <p className="small"><strong>The model did not answer.</strong> Free models are sometimes busy; try again in a moment.</p>
-                        <p className="label">{t.error}</p>
-                      </div>
-                    )}
-                    {t.status === "resting" && (
-                      <div className="resting fade-up">
-                        <p className="small"><strong>Free-form questions are coming soon.</strong> For now, try one of the suggested questions: each one is checked against this run's data.</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+          ))}
         </div>
       </div>
 
@@ -223,12 +262,12 @@ export default function Assistant({ runId, hasAnalysis, history, onChange }: Pro
         <form className="a-input" onSubmit={submitTyped}>
           <label htmlFor="a-q" className="sr-only">Ask about this run</label>
           <input id="a-q" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off"
-            placeholder={turns.length ? "Ask a follow-up…" : "Ask about this run…"} disabled={!hasAnalysis} />
+            placeholder="Ask a follow-up…" disabled={!hasAnalysis} />
           <button type="submit" className="a-send" aria-label="Send" disabled={!hasAnalysis || !typed.trim()}><Icon.arrowUp /></button>
         </form>
-        <span className="label a-chips-label">Try one of these</span>
+        <span className="label a-chips-label">Follow-up questions</span>
         <div className="a-chips">
-          {questions.map((q, i) => (
+          {followUps.map((q, i) => (
             <button key={q.id} type="button" className="sq" style={{ animationDelay: `${i * 40}ms` }}
               disabled={!hasAnalysis || busy} onClick={() => ask(q)}>
               <Icon.spark />{CHIP_LABELS[q.id] ?? q.text}
@@ -241,7 +280,7 @@ export default function Assistant({ runId, hasAnalysis, history, onChange }: Pro
 }
 
 const CHIP_LABELS: Record<string, string> = {
-  explain: "Explain this run",
   late_change: "What changed late in the run?",
   data_quality: "How reliable is this data?",
+  next_session: "What should my next session be?",
 };

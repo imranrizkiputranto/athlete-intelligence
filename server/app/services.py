@@ -39,7 +39,7 @@ async def assign_run(start_unix: int) -> str:
     return await new_run(start_unix)
 
 
-async def explain_run(run_id: str, question_id: str = "explain") -> dict:
+async def explain_run(run_id: str, question_id: str = "overview") -> dict:
     """Ask the LLM about the run's current analysis and store the answer (or the failure)."""
     from . import llm
 
@@ -60,6 +60,22 @@ async def explain_run(run_id: str, question_id: str = "explain") -> dict:
            "rating": None, **result}
     await db.explanations.insert_one(doc)
     return doc
+
+
+async def load_history(db, run: dict | None) -> list[float]:
+    """Session loads (AU, as the Pipeline computed them) of this runner's runs before this one,
+    for the high_session_load flag (needs at least 3; contract section 4.11)."""
+    if not run:
+        return []
+    when = run.get("started_at") or run.get("created_at")
+    earlier = await db.runs.find({"_id": {"$ne": run["_id"]}, "analysis_id": {"$ne": None},
+                                  "$or": [{"started_at": {"$lt": when}},
+                                          {"started_at": None, "created_at": {"$lt": when}}]},
+                                 {"analysis_id": 1}).to_list(None)
+    ids = [r["analysis_id"] for r in earlier]
+    loads = [((a.get("analysis") or {}).get("run") or {}).get("session_load_au")
+             async for a in db.analyses.find({"_id": {"$in": ids}}, {"analysis.run.session_load_au": 1})]
+    return [float(v) for v in loads if isinstance(v, (int, float))]
 
 
 async def _inputs(db, run_id: str) -> tuple[dict | None, list[dict], list[dict], tuple]:
@@ -91,7 +107,8 @@ async def process_run(run_id: str) -> None:
     await db.runs.update_one({"_id": run_id}, {"$set": {"status": "processing", "processing_started_at": t0,
                                                          "error": None}})
     try:
-        analysis, source = await run_in_threadpool(pipeline.analyse, run, pod_files, hr_files)
+        history = await load_history(db, run)
+        analysis, source = await run_in_threadpool(pipeline.analyse, run, pod_files, hr_files, history)
     except Exception as e:  # keep the error on the run for the dashboard and RQ5
         log.exception("pipeline failed for %s", run_id)
         if (await _inputs(db, run_id))[3] != sig:
@@ -134,3 +151,11 @@ async def process_run(run_id: str) -> None:
         except ValueError:
             pass
     await db.runs.update_one({"_id": run_id}, {"$set": update})
+    if settings.auto_overview and settings.openrouter_api_key:
+        # The run page shows this overview at the top; it is made once per analysis, so a page
+        # visit reads it instead of calling the model again. A failure leaves a stored error and
+        # the page offers to try again.
+        try:
+            await explain_run(run_id, "overview")
+        except Exception:
+            log.warning("automatic overview failed for %s", run_id, exc_info=True)

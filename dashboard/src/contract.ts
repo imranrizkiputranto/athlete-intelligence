@@ -124,6 +124,7 @@ const FIGURE_LABEL: Record<string, string> = {
   hr_bpm: "Heart rate",
   cadence_spm: "Cadence",
   contact_time_ms: "Contact time",
+  contact_time_asymmetry_pct: "Asymmetry (right vs left)",
 };
 
 /** Plottable figures ({t_s, values, unit}); contact time per foot is grouped into one chart. */
@@ -138,7 +139,7 @@ export function chartGroups(figs: Analysis["figures"]): { id: string; label: str
     g.series.push({ name: side ?? FIGURE_LABEL[base] ?? base, fig: f });
     groups.set(base, g);
   }
-  const order = ["contact_time_ms", "hr_bpm", "cadence_spm"];
+  const order = ["contact_time_ms", "contact_time_asymmetry_pct", "hr_bpm", "cadence_spm"];
   return [...groups.values()].sort((a, b) => (order.indexOf(a.id) + 99) % 99 - (order.indexOf(b.id) + 99) % 99);
 }
 

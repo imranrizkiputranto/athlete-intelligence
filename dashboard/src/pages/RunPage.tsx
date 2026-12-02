@@ -3,18 +3,18 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import Assistant from "../components/Assistant";
 import FilesPanel from "../components/FilesPanel";
-import { EarlyLate, Findings, MetricsTable } from "../components/MetricCards";
+import { EarlyLate, MetricsTable } from "../components/MetricCards";
 import RpeForm from "../components/RpeForm";
 import RunNotesForm from "../components/RunNotesForm";
 import SeriesChart from "../components/SeriesChart";
 import { StatusBadge } from "../components/ui";
 import { caveatText, chartGroups, contactTimeTile, isContract, metricMap, metricText } from "../contract";
+import type { Explanation } from "../types";
 import { fmtClock, fmtDate, fmtDuration } from "../format";
 import type { Metric, RunDetail } from "../types";
 
 const TABS = [
   { id: "overview", label: "Overview" },
-  { id: "ask", label: "Ask" },
   { id: "effort", label: "Effort" },
   { id: "data", label: "Data" },
 ] as const;
@@ -61,13 +61,18 @@ export default function RunPage() {
 
   useEffect(load, [load]);
 
-  // While the pipeline is working, poll every 2 s.
+  // While the pipeline is working, poll every 2 s; just after it finishes, keep polling briefly
+  // so the overview the server writes (services.process_run) appears without a second request.
   const status = detail?.run.status;
+  const overview: Explanation | undefined = detail?.explanations.find(
+    (e) => e.question_id === "overview" && e.text && e.analysis_id === detail.run.analysis_id);
+  const processedAgo = detail?.run.processed_at ? (Date.now() - new Date(detail.run.processed_at).getTime()) / 1000 : Infinity;
+  const overviewPending = !overview && status === "processed" && processedAgo < 90;
   useEffect(() => {
-    if (status !== "received" && status !== "processing") return;
-    const t = setInterval(load, 2000);
+    if (status !== "received" && status !== "processing" && !overviewPending) return;
+    const t = setInterval(load, overviewPending ? 3000 : 2000);
     return () => clearInterval(t);
-  }, [status, load]);
+  }, [status, overviewPending, load]);
 
   function onTabKey(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -129,7 +134,7 @@ export default function RunPage() {
         {TABS.map((t) => (
           <button key={t.id} id={`tab-${t.id}`} role="tab" type="button" aria-selected={tab === t.id}
             aria-controls={`panel-${t.id}`} tabIndex={tab === t.id ? 0 : -1} onClick={() => setTab(t.id)}>
-            {t.label}{t.id === "ask" && detail.explanations.some((e) => e.text) ? ` · ${detail.explanations.filter((e) => e.text).length}` : ""}
+            {t.label}
           </button>
         ))}
       </div>
@@ -137,18 +142,14 @@ export default function RunPage() {
       <section id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`} className="stack fade-up" key={tab} style={{ gap: 40 }}>
         {tab === "overview" && (ok ? (
           <>
-            <div className="stack-sm">
-              <span className="label"><b>Findings</b> · written by the pipeline from the metrics</span>
-              <Findings findings={a?.findings ?? []} />
-            </div>
+            <Assistant key={`${run.id}-${run.analysis_id}`} runId={run.id} hasAnalysis={ok && !!a?.llm_input}
+              history={detail.explanations.filter((e) => e.analysis_id === run.analysis_id)}
+              overview={overview} overviewPending={overviewPending} onChange={load} />
             <div className="stack-sm">
               <span className="label">
                 <b>Early vs late</b>
                 {win?.matched_by && win.matched_by !== "none" ? ` · matched by ${win.matched_by}${win.matched_value != null ? ` (${win.matched_value} ${win.matched_unit ?? ""})` : ""}` : " · not pace-matched"}
               </span>
-              {(win?.early?.description || win?.late?.description) && (
-                <p className="small muted">Early: {win?.early?.description ?? "–"}. Late: {win?.late?.description ?? "–"}.</p>
-              )}
               <EarlyLate metrics={ms} />
             </div>
             {chartGroups(a?.figures).length > 0 && (
@@ -158,36 +159,10 @@ export default function RunPage() {
                 ))}
               </div>
             )}
-            {(a?.caveats?.length ?? 0) > 0 && (
-              <div className="card card--well stack-sm">
-                <span className="label">Read with care</span>
-                <ul style={{ margin: 0, paddingLeft: 18 }} className="small muted">
-                  {a!.caveats!.map((c) => <li key={c}>{caveatText(c)}</li>)}
-                </ul>
-              </div>
-            )}
           </>
         ) : (
           <div className="card empty"><p className="muted">{analysis ? "Re-analyse this run to see it in the current format." : "No analysis yet. Add the data on the Data tab; it appears here when the pipeline finishes."}</p></div>
         ))}
-
-        {tab === "ask" && (
-          <div className="split">
-            <Assistant key={run.id} runId={run.id} hasAnalysis={ok && !!a?.llm_input} history={detail.explanations} onChange={load} />
-            <div className="stack">
-              <div className="card card--well stack-sm">
-                <span className="label">How answers are checked</span>
-                <p className="small muted">The model only sees the pipeline's findings, the metrics behind them and the caveats, never raw data or charts. It may reword and order the findings but not change a number. Every number in its reply is matched back: highlighted numbers were found as given, amber ones were rounded, dashed red ones were not found.</p>
-              </div>
-              {ok && (a?.findings?.length ?? 0) > 0 && (
-                <div className="card stack-sm">
-                  <span className="label">What the model starts from</span>
-                  <ol style={{ margin: 0, paddingLeft: 18 }} className="small muted">{a!.findings!.map((f) => <li key={f.id}>{f.text}</li>)}</ol>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
 
         {tab === "effort" && (
           <div className="split">

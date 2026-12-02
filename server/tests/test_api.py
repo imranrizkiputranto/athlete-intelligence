@@ -12,6 +12,7 @@ os.environ["MONGO_DB"] = "runpod_test"
 os.environ["POD_KEYS"] = "pod1:key-one,pod2:key-two"
 os.environ["PIPELINE_MODE"] = "fixture"
 os.environ["STREAM_SWEEP_S"] = "0"  # no background sweep; test_streams.py calls it
+os.environ["AUTO_OVERVIEW"] = "false"  # never call OpenRouter from tests (server/.env may hold a key)
 os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="runpod-test-")
 
 import pytest  # noqa: E402
@@ -114,15 +115,15 @@ def test_explanation_without_key_is_503(client):
 
 def test_check_numbers_uses_llm_input_only():
     analysis = {"llm_input": {"findings": [{"id": "F2", "text": "Heart rate was 7.2 bpm higher: 155 vs 148 bpm.",
-                                            "metric_ids": ["hr_mean_bpm.seg03.both"]}],
+                                            "metric_ids": ["hr_mean_bpm.seg43.both"]}],
                               "metrics": [{"id": "cadence_spm.whole.both", "value": 171.7, "ci95": [170.9, 172.4]}]},
                 "figures": {"hr_bpm": {"values": [999]}}}
-    c = check_numbers("HR rose 7.2 bpm (148 to 155); cadence 171.7, rounded 172, invented 999 and 3.", analysis)
+    c = check_numbers("HR rose 7.2 bpm (148 to 155); cadence 171.7, rounded 172, invented 999 and 43.", analysis)
     by = {i["text"]: i for i in c["numbers"]}
     assert by["7.2"]["matched"] and by["148"]["matched"] and by["171.7"]["matched"]
     assert by["172"]["matched"] and by["172"]["rounded"]          # rounding breaks the rule, but is not invented
     assert not by["999"]["matched"]                                # figures are never sent
-    assert not by["3"]["matched"]                                  # "seg03" is an identifier, not a number
+    assert not by["43"]["matched"]                                 # "seg43" is an identifier, not a number
     assert c["unmatched"] == 2 and c["rounded"] == 1
 
 
@@ -182,7 +183,7 @@ def test_eval_summary_and_questions(client):
     assert s["uploads"]["attempts"] >= 1 and 0 <= s["uploads"]["success_rate"] <= 1
     assert s["latest_run"]["id"].startswith("run_")
     ids = [q["id"] for q in client.get("/api/questions").json()]
-    assert "explain" in ids
+    assert "overview" in ids
     run_id = s["latest_run"]["id"]
     assert client.post(f"/api/runs/{run_id}/explanations", json={"question_id": "nope"}).status_code == 400
 
@@ -308,12 +309,12 @@ def test_stale_analysis_is_dropped(client, monkeypatch):
     real = services.pipeline.analyse
     calls = []
 
-    def analyse_then_second_upload(run, pods, hrs):
+    def analyse_then_second_upload(run, pods, hrs, history=None):
         calls.append(len(hrs))
         if len(calls) == 1:  # a second phone lands while the first analysis runs
             db.hr_files.insert_one({"_id": "hr_late", "run_id": run_id, "role": "right", "path": "/x/R.zip",
                                     "original_name": "R.zip", "bytes": 1})
-        return real(run, pods, hrs)
+        return real(run, pods, hrs, history)
 
     monkeypatch.setattr(services.pipeline, "analyse", analyse_then_second_upload)
     client.post(f"/api/runs/{run_id}/phones/left", files={"file": ("L.zip", b"PK fake")})
@@ -485,3 +486,73 @@ def test_runs_sorted_by_run_date_not_upload(client):
     ids = [r["id"] for r in client.get("/api/runs").json()]
     assert ids.index(newer) < ids.index(older) and ids[0] == newer
     assert client.get("/api/eval/summary").json()["latest_run"]["id"] == newer
+
+
+def test_check_numbers_accepts_static_context():
+    """Numbers from the system prompt (thresholds, study figures) are sourced, not invented."""
+    c = check_numbers("The flag is raised at 1.025; most runners recovered within 24 h; 913 is invented.",
+                      {"llm_input": {"metrics": []}})
+    by = {i["text"]: i for i in c["numbers"]}
+    assert by["1.025"]["matched"] and by["24"]["json_path"] == "instructions (static context)"
+    assert not by["913"]["matched"]
+
+
+def test_prompt_thresholds_match_pipeline():
+    """The static prompt states each flag threshold; it must say what analysis/config/pipeline.toml says."""
+    import re
+    import tomllib
+    from app.config import REPO_ROOT
+    from app.llm import SYSTEM_PROMPT
+    flags = tomllib.loads((REPO_ROOT / "analysis/config/pipeline.toml").read_text())["flags"]
+    expect = {
+        "hr_drift_ratio_onset": r"is {} or more", "hr_drift_ratio_moderate": r"moderate {} to below",
+        "hr_drift_ratio_high": r"high {} or more", "hard_session_rpe": r"RPE of {} or more",
+        "asymmetry_si_pct": r"{}% or more", "load_vs_median_factor": r"above {} times the median",
+        "load_history_min_runs": r"at least {} earlier runs", "low_confidence_stops": r"{} or more stops",
+        "low_confidence_steady_min": r"under {} minutes",
+    }
+    assert set(expect) == set(flags), "a flag setting was added or removed: update SYSTEM_PROMPT and this test"
+    for key, pattern in expect.items():
+        v = flags[key]
+        text = f"{v:.1f}" if key == "load_vs_median_factor" else f"{v:g}"
+        assert re.search(pattern.format(re.escape(text)), SYSTEM_PROMPT), f"{key} = {v} not stated in the prompt"
+
+
+def test_load_history_reads_earlier_runs_only(client):
+    import asyncio
+    from datetime import datetime, timezone
+    from app import services
+    db = MongoClient(os.environ.get("MONGO_URL", "mongodb://127.0.0.1:27017"))["runpod_test"]
+    t = lambda d: datetime(2098, 1, d, tzinfo=timezone.utc)  # noqa: E731
+    for i, (day, load) in enumerate([(1, 100), (2, 150), (3, 120), (9, 999)]):
+        db.analyses.insert_one({"_id": f"ana_lh{i}", "analysis": {"run": {"session_load_au": load}}})
+        db.runs.insert_one({"_id": f"run_lh{i}", "started_at": t(day), "analysis_id": f"ana_lh{i}"})
+    this = {"_id": "run_lh_now", "started_at": t(5)}
+
+    async def go():
+        from pymongo import AsyncMongoClient
+        c = AsyncMongoClient(os.environ.get("MONGO_URL", "mongodb://127.0.0.1:27017"), tz_aware=True)
+        try:
+            return await services.load_history(c["runpod_test"], this)
+        finally:
+            await c.close()
+    hist = asyncio.run(go())
+    assert {100.0, 120.0, 150.0} <= set(hist) and 999.0 not in hist   # the later run is left out
+
+
+def test_processing_writes_the_overview(client, monkeypatch):
+    from app import llm
+    from app.config import settings
+    calls = []
+
+    async def fake_explain(analysis, question_id="overview"):
+        calls.append(question_id)
+        return {"text": "How it went\nSteady.", "prompt_version": llm.PROMPT_VERSION, "question_id": question_id}
+    monkeypatch.setattr(llm, "explain", fake_explain)
+    monkeypatch.setattr(settings, "auto_overview", True)
+    monkeypatch.setattr(settings, "openrouter_api_key", "test-key")
+    run_id = client.post("/api/runs").json()["run_id"]
+    client.post(f"/api/runs/{run_id}/phones/hr", files={"file": ("H.zip", b"PK fake")})
+    detail = client.get(f"/api/runs/{run_id}").json()
+    assert calls == ["overview"] and detail["explanations"][0]["question_id"] == "overview"
+    assert detail["explanations"][0]["analysis_id"] == detail["run"]["analysis_id"]

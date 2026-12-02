@@ -55,8 +55,9 @@ def check_contract(analysis: dict) -> None:
         raise UnknownContract(f"analysis contract {version!r} not supported (known: {sorted(KNOWN_CONTRACTS)})")
 
 
-def analyse(run: dict, pod_files: list[dict], hr_files: list[dict]) -> tuple[dict, str]:
-    """Return (analysis JSON, source label)."""
+def analyse(run: dict, pod_files: list[dict], hr_files: list[dict],
+            load_history: list[float] | None = None) -> tuple[dict, str]:
+    """Return (analysis JSON, source label). load_history: earlier runs' session loads (AU)."""
     notes = run_notes(run)
     if settings.pipeline_mode == "runpod":
         analysis_dir = str(REPO_ROOT / "analysis")
@@ -71,7 +72,8 @@ def analyse(run: dict, pod_files: list[dict], hr_files: list[dict]) -> tuple[dic
                          "position": f"{FOOT_NAMES[foot]} shoe, lace area" if foot else "shoe, side unknown"})
         foot_phones, hr = pipeline_inputs(hr_files)
         result = analyse_run(pod_files=pods + foot_phones, hr_files=hr,
-                             run_notes=notes, run_id=run["_id"], label=notes.get("session_type") or "run")
+                             run_notes=notes, run_id=run["_id"], label=notes.get("session_type") or "run",
+                             load_history=load_history or None)
         check_contract(result)
         return result, "runpod"
 

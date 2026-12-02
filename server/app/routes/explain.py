@@ -11,7 +11,7 @@ router = APIRouter()
 
 
 class ExplainIn(BaseModel):
-    question_id: str = "explain"
+    question_id: str = "overview"
 
 
 @router.get("/questions")

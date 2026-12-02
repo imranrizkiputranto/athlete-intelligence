@@ -26,6 +26,7 @@ export interface Run {
   hr_files?: number;
   run_notes?: RunNotes | null;
   analysis_contract?: string;
+  processed_at?: string | null;
   summary?: CardSummary | null;
 }
 
@@ -193,6 +194,8 @@ export interface Explanation {
   id: string;
   created_at: string;
   question_id?: string;
+  analysis_id?: string;
+  prompt_version?: string;
   question?: string;
   model?: string;
   model_requested?: string;

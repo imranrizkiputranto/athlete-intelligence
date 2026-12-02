@@ -31,7 +31,6 @@ class Settings(BaseSettings):
     stream_min_s: int = 60  # shorter recordings (false starts) are stored but not processed
     stream_lookback_h: int = 48  # recordings older than this are not looked at again
     stream_gap_s: float = 0.5  # a sample gap longer than this (or 3 x the usual interval) counts as a gap
-    stream_auto_explain: bool = True  # ask the LLM once a streamed run is processed (needs OPENROUTER_API_KEY)
     stream_platform: str = "ios"  # all three phones are iPhones; the Pipeline flips iOS acceleration signs
     stream_timezone: str = "Europe/London"
 
@@ -47,6 +46,8 @@ class Settings(BaseSettings):
     openrouter_model: str = "openrouter/free"
     openrouter_url: str = "https://openrouter.ai/api/v1/chat/completions"
     llm_timeout_s: float = 90.0
+    # Write the run overview (LLM) as soon as a run is processed, so the run page reads a stored one.
+    auto_overview: bool = True
 
     # When set (hosted server), every /api request needs this key in X-Api-Key, until the
     # dashboard login (CTI-19). Empty locally, so the local dashboard works as before.
