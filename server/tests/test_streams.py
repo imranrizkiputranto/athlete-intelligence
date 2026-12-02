@@ -195,3 +195,43 @@ def test_pipeline_reads_an_assembled_foot_phone(client, db):
     s = read_sensor_logger_pod(folder, load_config(), foot="L", pod_id="phoneL")
     assert s.name == "pod_left" and {"ax", "gx", "upz"} <= set(s.data.columns) and len(s.data) == 5 * HZ
     assert s.nominal_hz == pytest.approx(100)
+
+
+def test_old_recording_is_not_cut_by_the_lookback(client, db, monkeypatch):
+    """2 Dec bug: 48 h after a run its oldest batches left the lookback one sweep at a time, so the
+    recording was rebuilt on every sweep and finally labelled a false start. The lookback now only
+    chooses which recordings to look at."""
+    import asyncio
+    from app import streams as st
+    monkeypatch.setattr(settings, "phone_keys", KEYS)
+    monkeypatch.setattr(settings, "stream_end_after_s", 0)
+    monkeypatch.setattr(settings, "stream_min_s", 60)
+    start = T0 + 3 * 3600 * 10**9
+    for m in range(90):
+        push(client, "k-left", batch(m, "dev-left", "s-old", start_ns=start, hz=10))
+    rep = client.post("/api/streams/sweep").json()
+    assert rep["assembled"] == ["st_dev-left_s-old"]
+    run_id = db.streams.find_one({"_id": "st_dev-left_s-old"})["run_id"]
+    # 47 h later only the last 20 batches would be inside a 48 h window measured from "now".
+    times = sorted(b["received_at"] for b in db.ingest_batches.find({"session_id": "s-old"}))
+    for i, b in enumerate(db.ingest_batches.find({"session_id": "s-old"}).sort("message_id", 1)):
+        db.ingest_batches.update_one({"_id": b["_id"]}, {"$set": {"received_at": times[0] - timedelta(hours=1)
+                                                                  + timedelta(seconds=i)}})
+    monkeypatch.setattr(settings, "stream_lookback_h", 1)  # the window now holds only the last few batches
+    rep = client.post("/api/streams/sweep").json()
+    assert not rep["assembled"] and not rep["ignored"] and not rep["processed"]
+    assert db.streams.find_one({"_id": "st_dev-left_s-old"})["status"] == "assembled"
+
+    # A recording damaged by the old code is restored without re-analysis.
+    db.streams.update_one({"_id": "st_dev-left_s-old"}, {"$set": {"status": "ignored", "batches_logged": 12,
+                                                                   "reason": "shorter than 60 s (12 s)"}})
+    analysis_before = client.get(f"/api/runs/{run_id}").json()["run"]["analysis_id"]
+
+    async def repair():
+        from app import db as dbmod
+        return await st.repair_mislabelled() if dbmod._client else None
+    fixed = client.portal.call(repair) if hasattr(client, "portal") and client.portal else asyncio.run(repair())
+    assert fixed == ["st_dev-left_s-old"]
+    doc = db.streams.find_one({"_id": "st_dev-left_s-old"})
+    assert doc["status"] == "assembled" and doc["batches_logged"] == 90 and doc["reason"] is None
+    assert client.get(f"/api/runs/{run_id}").json()["run"]["analysis_id"] == analysis_before

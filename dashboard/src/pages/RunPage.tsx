@@ -93,7 +93,6 @@ export default function RunPage() {
   const win = a?.segmentation?.windows;
   const figWindows = (a?.figures?.windows ?? undefined) as { early?: [number, number]; late?: [number, number] } | undefined;
   const session = a?.run?.session?.type ?? run.run_notes?.session_type;
-  const sources = (a?.sources ?? []).map((s) => s.stream.replace(/_/g, " "));
 
   return (
     <div className="wrap page stack" style={{ gap: 40 }}>
@@ -102,7 +101,7 @@ export default function RunPage() {
         <div className="row between" style={{ alignItems: "end" }}>
           <div className="stack-sm">
             <span className="label">{fmtDate(run.started_at ?? run.created_at)}{a?.run?.session?.surface ? ` · ${a.run.session.surface}` : ""}</span>
-            <h1 className="display">{session ?? "Session"}<span className="dim">{sources.join(" + ") || run.pods.join(" + ") || "no data yet"}</span></h1>
+            <h1 className="display">{session ?? "Session"}</h1>
           </div>
           <div className="row">
             <StatusBadge status={run.status} />

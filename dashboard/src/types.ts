@@ -279,6 +279,18 @@ export interface Rq4ModelRow {
   numbers_rounded: number; numbers_not_found: number; answers_all_found: number;
   median_latency_ms: number | null; total_cost_usd: number; rated: number; mean_usefulness: number | null;
 }
+/** One streamed phone recording (server rq5_streams, CTI-18). */
+export interface Rq5StreamRow {
+  stream_id: string; phone: string; status: string; run_id: string | null; run_status: string | null;
+  first_received_at: string | null; last_received_at: string | null; span_s: number | null;
+  batches: number | null; missing_messages: number | null; loss_pct: number | null; duplicates: number | null;
+  out_of_order: number | null; samples: number | null; sensors: string | null;
+  acc_rate_hz: number | null; acc_samples: number | null; acc_gaps: number | null; acc_gap_total_s: number | null;
+  acc_longest_gap_s: number | null; acc_gap_pct_of_span: number | null;
+  median_delay_s: number | null; max_delay_s: number | null; stream_end_to_processed_s: number | null;
+  reason: string | null;
+}
+
 export interface Rq5RunRow {
   run_id: string; created_at: string; status: RunStatus; pods: string; analysis_source: string | null;
   processing_s: number | null; upload_to_processed_s: number | null; streams: number;

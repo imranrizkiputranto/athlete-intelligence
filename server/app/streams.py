@@ -193,11 +193,18 @@ def assemble(batches: list[dict], folder: Path, *, phone: str, device: str) -> d
 
 
 async def _groups(since: datetime) -> list[dict]:
+    """Every recording whose LAST batch arrived after `since`, counted over ALL its batches.
+
+    The lookback chooses which recordings to look at; it must never cut a recording's own batches.
+    Until 2 Dec it did ($match on received_at before grouping): 48 h after the 29 Nov run its oldest
+    batches slid out of view sweep by sweep, so the count kept changing, the run was rebuilt and
+    re-analysed on every sweep, and at 12 s left the recordings were labelled false starts."""
     pipeline = [
-        {"$match": {"result": "saved", "test": False, "received_at": {"$gte": since}}},
+        {"$match": {"result": "saved", "test": False}},
         {"$group": {"_id": {"phone": "$phone", "device": "$device_id", "session": "$session_id"},
                     "n": {"$sum": 1}, "first_at": {"$min": "$received_at"}, "last_at": {"$max": "$received_at"},
                     "t0": {"$min": "$first_sample_ns"}, "t1": {"$max": "$last_sample_ns"}}},
+        {"$match": {"last_at": {"$gte": since}}},
     ]
     return await (await get_db().ingest_batches.aggregate(pipeline)).to_list(None)
 
@@ -255,8 +262,9 @@ async def _sweep(at: datetime) -> dict:
                 "start_ns": g["t0"], "end_ns": g["t1"]}
         if doc and doc.get("status") == "deleted":
             continue  # its run was deleted on purpose (DELETE /api/runs/{id})
-        if doc and doc.get("status") != "open" and doc.get("batches_logged") == g["n"]:
-            continue  # nothing new since it was handled
+        if doc and doc.get("status") != "open" and (doc.get("batches_logged") or 0) >= g["n"] \
+                and doc.get("status") != "pending":
+            continue  # nothing new since it was handled (only MORE batches, e.g. a phone reconnecting, reopen it)
         if g["last_at"] > cutoff:
             report["open"] += 1
             await db.streams.update_one({"_id": sid}, {"$set": {**base, "status": "open", "updated_at": at},
@@ -345,8 +353,32 @@ async def regroup(run_ids: list[str]) -> dict:
     return {"recordings": len(sids), "runs_deleted": deleted, **report}
 
 
+async def repair_mislabelled() -> list[str]:
+    """Undo the 2 Dec lookback bug (see _groups): a recording that was assembled into a run, then
+    labelled a false start because its oldest batches slid out of view, still has its file in the
+    run. Mark it assembled again with its full batch count. Nothing is rebuilt or re-analysed: the
+    stored completeness and the run's analysis came from a full assembly."""
+    db = get_db()
+    fixed = []
+    async for d in db.streams.find({"status": "ignored", "file_id": {"$ne": None}, "run_id": {"$ne": None}}):
+        if not await db.hr_files.find_one({"_id": d["file_id"], "run_id": d["run_id"]}, {"_id": 1}):
+            continue
+        n = await db.ingest_batches.count_documents({"result": "saved", "test": False, "phone": d["phone"],
+                                                     "device_id": d["device_id"], "session_id": d["session_id"]})
+        await db.streams.update_one({"_id": d["_id"]}, {"$set": {"status": "assembled", "batches_logged": n,
+                                                                  "reason": None, "updated_at": now()}})
+        fixed.append(d["_id"])
+    if fixed:
+        log.warning("restored %d recordings wrongly labelled false starts: %s", len(fixed), fixed)
+    return fixed
+
+
 async def run_forever() -> None:
     """Background sweep, started with the app (main.py) when STREAM_SWEEP_S > 0."""
+    try:
+        await repair_mislabelled()
+    except Exception:
+        log.exception("could not repair mislabelled recordings")
     while True:
         try:
             await sweep()

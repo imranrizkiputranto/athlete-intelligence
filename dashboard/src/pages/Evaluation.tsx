@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CartesianGrid, LabelList, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
 import { api, csvUrl } from "../api";
-import { Icon, SectionHeader, Stat, StatusBadge } from "../components/ui";
+import { Icon, SectionHeader, Stat } from "../components/ui";
 import { fmtDay, fmtDuration, fmtTime } from "../format";
-import type { Rq3Row, Rq4ModelRow, Rq5RunRow } from "../types";
+import type { Rq3Row, Rq4ModelRow, Rq5StreamRow } from "../types";
 
 // Evaluation across runs: RQ3 (session load vs fatigue markers), RQ4 (LLM explanations),
 // RQ5 (system reliability). Every number comes from the server's evaluation tables, which
@@ -14,7 +14,8 @@ const EXPORTS = [
   { table: "rq3_runs", rq: "RQ3", label: "Session load and late-vs-early changes, one row per run" },
   { table: "rq4_models", rq: "RQ4", label: "Explanations grouped by model and prompt version" },
   { table: "rq4_explanations", rq: "RQ4", label: "Every explanation call, failures included" },
-  { table: "rq5_uploads", rq: "RQ5", label: "Every upload attempt, rejected ones included" },
+  { table: "rq5_streams", rq: "RQ5", label: "Every streamed phone recording: batches, loss, gaps, delay, time to result" },
+  { table: "rq5_push_sessions", rq: "RQ5", label: "Every phone recording as received, batch by batch summary" },
   { table: "rq5_runs", rq: "RQ5", label: "Processing time and samples kept, one row per run" },
 ];
 
@@ -55,7 +56,7 @@ function Rq3({ rows }: { rows: Rq3Row[] }) {
         {points.length === 0 ? (
           <div className="empty"><p className="muted small">
             No run has both a session load and a {opt.label.toLowerCase()} change yet. Session load needs an RPE on the run's Effort tab;
-            contact time and asymmetry need foot-pod data.
+            the changes need a steady stretch run at a matched pace.
           </p></div>
         ) : (
           <ResponsiveContainer width="100%" height={260}>
@@ -129,7 +130,7 @@ function Rq4({ rows }: { rows: Rq4ModelRow[] }) {
       </div>
       <div className="table-wrap">
         {rows.length === 0 ? (
-          <div className="empty"><p className="muted">No explanations yet. Ask about a run on its Ask tab and the call is logged here.</p></div>
+          <div className="empty"><p className="muted">No explanations yet. Each processed run's overview, and every follow-up question, is logged here.</p></div>
         ) : (
           <table className="log">
             <caption className="sr-only">Explanations by model and prompt version</caption>
@@ -165,34 +166,65 @@ function Rq4({ rows }: { rows: Rq4ModelRow[] }) {
   );
 }
 
-function Rq5({ rows }: { rows: Rq5RunRow[] }) {
+const median = (xs: (number | null)[]) => {
+  const v = xs.filter((x): x is number => x != null).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+const PHONE: Record<string, string> = { left: "Left foot", right: "Right foot", hr: "HR phone" };
+
+/** RQ5 since streaming (CTI-18): one row per phone recording that became part of a run. Ignored
+ *  recordings (false starts, unknown keys) and deleted test runs are left out here but stay in the CSV. */
+function Rq5({ streams }: { streams: Rq5StreamRow[] }) {
+  const used = streams.filter((r) => r.status === "assembled");
+  const total = (k: keyof Rq5StreamRow) => used.reduce((t, r) => t + ((r[k] as number) ?? 0), 0);
+  const delay = median(used.map((r) => r.median_delay_s));
+  const toResult = median(used.map((r) => r.stream_end_to_processed_s));
   return (
-    <div className="table-wrap">
-      {rows.length === 0 ? <div className="empty"><p className="muted">No runs yet.</p></div> : (
-        <table className="log">
-          <caption className="sr-only">Processing time and samples kept per run</caption>
-          <thead>
-            <tr>
-              <th>Run</th><th>Status</th><th>Pods</th><th>Analysis</th>
-              <th className="r">Processing</th><th className="r">Upload to result</th><th className="r">Streams</th><th className="r">Kept, lowest</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.run_id}>
-                <td className="mono"><Link to={`/runs/${r.run_id}`}>{fmtDay(r.created_at)} {fmtTime(r.created_at)}</Link></td>
-                <td><StatusBadge status={r.status} /></td>
-                <td className="mono">{r.pods || "–"}</td>
-                <td className="mono">{r.analysis_source ?? "–"}</td>
-                <td className="mono r">{fmtDuration(r.processing_s)}</td>
-                <td className="mono r">{fmtDuration(r.upload_to_processed_s)}</td>
-                <td className="mono r">{r.streams || "–"}</td>
-                <td className="mono r">{r.samples_kept_min_pct != null ? `${r.samples_kept_min_pct}%` : "–"}</td>
+    <div className="stack" style={{ gap: 24 }}>
+      <div className="card statline" style={{ ["--cols" as string]: 4 }}>
+        <Stat value={used.length} label="Phone recordings" sub={`${new Set(used.map((r) => r.run_id)).size} runs`} />
+        <Stat value={total("missing_messages")} label="Batches lost" sub={`of ${total("batches") + total("missing_messages")} sent`} />
+        <Stat value={delay != null ? `${delay.toFixed(2)} s` : "–"} label="Batch delay" sub="median across recordings" />
+        <Stat value={fmtDuration(toResult)} label="End of run to result" sub="median, includes the 2 min wait" />
+      </div>
+      <div className="table-wrap">
+        {used.length === 0 ? <div className="empty"><p className="muted">No streamed recordings yet.</p></div> : (
+          <table className="log">
+            <caption className="sr-only">Streamed phone recordings: what arrived, what was lost, delay and time to result</caption>
+            <thead>
+              <tr>
+                <th>Run</th><th>Phone</th><th className="r">Min</th><th className="r">Batches</th><th className="r">Lost</th>
+                <th className="r">Samples/s</th><th className="r">Gaps</th><th className="r">Gap time</th><th className="r">Longest</th>
+                <th className="r">Delay, median</th><th className="r">Delay, max</th><th className="r">To result</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+            </thead>
+            <tbody>
+              {used.map((r) => (
+                <tr key={r.stream_id}>
+                  <td className="mono">{r.run_id ? <Link to={`/runs/${r.run_id}`}>{fmtDay(r.first_received_at)} {fmtTime(r.first_received_at)}</Link> : "–"}</td>
+                  <td>{PHONE[r.phone] ?? r.phone}</td>
+                  <td className="mono r">{r.span_s != null ? (r.span_s / 60).toFixed(1) : "–"}</td>
+                  <td className="mono r">{cell(r.batches)}</td>
+                  <td className="mono r">{r.missing_messages ? `${r.missing_messages} (${r.loss_pct}%)` : "0"}</td>
+                  <td className="mono r">{cell(r.acc_rate_hz)}</td>
+                  <td className="mono r">{cell(r.acc_gaps)}</td>
+                  <td className="mono r">{r.acc_gap_total_s != null ? `${r.acc_gap_total_s} s` : "–"}</td>
+                  <td className="mono r">{r.acc_longest_gap_s != null ? `${r.acc_longest_gap_s} s` : "–"}</td>
+                  <td className="mono r">{r.median_delay_s != null ? `${r.median_delay_s} s` : "–"}</td>
+                  <td className="mono r">{r.max_delay_s != null ? `${r.max_delay_s} s` : "–"}</td>
+                  <td className="mono r">{fmtDuration(r.stream_end_to_processed_s)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <p className="label">
+        Samples/s and gaps are the accelerometer's, which every motion stream shares. A batch can arrive late without being lost,
+        yet samples can still go missing during a mobile-data stall, so gaps matter as much as lost batches.
+      </p>
     </div>
   );
 }
@@ -200,12 +232,12 @@ function Rq5({ rows }: { rows: Rq5RunRow[] }) {
 export default function Evaluation() {
   const [rq3, setRq3] = useState<Rq3Row[] | null>(null);
   const [rq4, setRq4] = useState<Rq4ModelRow[] | null>(null);
-  const [rq5, setRq5] = useState<Rq5RunRow[] | null>(null);
+  const [streams, setStreams] = useState<Rq5StreamRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([api.rq3(), api.rq4(), api.rq5()])
-      .then(([a, b, c]) => { setRq3(a); setRq4(b); setRq5(c); })
+    Promise.all([api.rq3(), api.rq4(), api.rq5streams()])
+      .then(([a, b, c]) => { setRq3(a); setRq4(b); setStreams(c); })
       .catch((e: Error) => setError(e.message));
   }, []);
 
@@ -249,11 +281,11 @@ export default function Evaluation() {
       </section>
 
       <section className="stack" aria-labelledby="rq5">
-        <SectionHeader id="rq5" n="RQ5" label="System" title="Upload to result." dim="Per run.">
-          How long each run took from its last upload to a stored analysis, and the lowest share of samples kept across its streams.
-          Every single transfer is in the <Link to="/system">System log</Link>.
+        <SectionHeader id="rq5" n="RQ5" label="System" title="Phone to result." dim="Per recording.">
+          Each phone streams its run in 1 s batches over mobile data. For every recording: how much arrived, what was lost,
+          how late it came, and how long from the end of the run to a stored analysis.
         </SectionHeader>
-        {rq5 ? <Rq5 rows={rq5} /> : <p className="muted">Loading…</p>}
+        {streams ? <Rq5 streams={streams} /> : <p className="muted">Loading…</p>}
       </section>
     </div>
   );
