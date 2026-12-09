@@ -9,7 +9,7 @@ Everything in this folder except this file and `STRIPPING.md` is git-ignored.
 
 ## Published data (shared folder)
 
-**Where:** a shared Google Drive folder, readable by anyone with the link, no sign-in needed. **Link: to be added when the folder is shared.** Files: one zip per run (`<run_id>.zip`, the Sensor Logger exports of every phone in that run), `analysis-outputs.zip` (the Pipeline's analysis JSON for each run, computed from the cleaned copies), `strip-manifest.csv` (every change, file by file) and `SHA256SUMS.txt`.
+**Where:** a shared Google Drive folder, readable by anyone with the link, no sign-in needed. **Link: [Athlete Intelligence data v1.0](https://drive.google.com/drive/folders/1ar2kXurITdTQlTCLrYQcF5yQ5inHVIyH?usp=sharing)** Files: one zip per run (`<run_id>.zip`, the Sensor Logger exports of every phone in that run), `analysis-outputs.zip` (the Pipeline's analysis JSON for each run, computed from the cleaned copies), `strip-manifest.csv` (every change, file by file) and `SHA256SUMS.txt`.
 
 **What is published:** nine runs from 22 Oct to 29 Nov 2026: two single-phone runs in October, three runs on 22 Nov, one on 24 Nov, two walking tests on 28 Nov and the 29 Nov tempo run (its local recordings; the same run was also streamed to the server). All health and running data are published unchanged: motion samples, heart rate, timestamps, time zone, RPE and run notes.
 
