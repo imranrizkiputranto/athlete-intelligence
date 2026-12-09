@@ -43,6 +43,7 @@ RUNS = {
     "2026-11-24_2102_steady-run": "24-11-2026",
     "2026-11-28_1523_walk-wifi": "28-11-2026/15-23-30",
     "2026-11-28_1530_walk-mobile-data": "28-11-2026/15-30-33",
+    "2026-11-29_1751_tempo-run": "29-11-2026",
 }
 UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 SECRETS = re.compile(rb"authorization|api_key|openrouter|phone_keys|sk-", re.I)

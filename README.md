@@ -3,7 +3,7 @@
 Code, data and documentation for a term project in DESE71003 Sensing and Internet of Things (MSc Cleantech Innovation, Imperial College London, 2026-27): measuring and explaining changes in gait and heart rate during runs with foot-mounted phones. The code and the Railway services keep the project's earlier working name, `running-pod` (Python package `runpod`).
 
 - **Hosted dashboard (read only):** https://dashboard-production-ff5eb66a.up.railway.app
-- **Raw data:** the repository's [GitHub Release](https://github.com/imranrizkiputranto/athlete-intelligence/releases), one zip per run plus the analysis outputs and checksums (see [Data](#data))
+- **Raw data:** a shared Google Drive folder, one zip per run plus the analysis outputs and checksums (link in [`data/README.md`](data/README.md); see [Data](#data))
 
 Three phones record each run. Two iPhone 16 Pro, laced into running armbands on the feet, record foot motion with Sensor Logger at about 100 Hz; an iPhone 13 in the thigh pocket records heart rate from a COROS strap (about 1 Hz) and its own motion. Three jumps at the start and end of each run align the three clocks. Each phone streams its data to the server in 1 s batches over mobile data; the server rebuilds each recording, runs the analysis pipeline, and writes a plain-language overview of the run with an LLM, with every number checked against the analysis. With the runner's effort rating (RPE), the system measures within-run fatigue (ground contact time, left vs right asymmetry, heart-rate drift) and recommends the next session from yes/no flags that the pipeline decides.
 
@@ -19,9 +19,9 @@ The ESP32-C6 foot pods this repository started with (firmware in `firmware/`) ar
 
 **Status at submission (9 Dec 2026):**
 
-- **Pipeline** (`analysis/`): `runpod` 0.8.0, commit `971b278`, config SHA-256 starting `b2f7c2d20831`, 65 tests. Gait events, contact time, asymmetry, foot angles, heart-rate drift, contact time vs heart rate, and seven recommendation flags; handles set-up time, stops and phones that slip. Every output in `data/processed/` is at this version; the hosted 29 Nov analysis was made at 0.7.1, whose metrics are identical in 0.8.0.
+- **Pipeline** (`analysis/`): `runpod` 0.8.0, commit `971b278`, config SHA-256 starting `b2f7c2d20831`, 65 tests. Gait events, contact time, asymmetry, foot angles, heart-rate drift, contact time vs heart rate, and seven recommendation flags; handles set-up time, stops and phones that slip. Every output in `data/processed/` is at this version, including the 29 Nov run from its local recordings; the hosted 29 Nov analysis was made at 0.7.1.
 - **Server and dashboard** (`server/`, `dashboard/`, hosted on Railway): streaming ingest from the phones, storage, automatic analysis and run overview (prompt `overview-v0.3`, free models via OpenRouter), evaluation tables with CSV exports. The hosted site is a read-only view for marking, with no login by design.
-- **Runs analysed:** 22 and 27 Oct (thigh phone only); 22 Nov Test, Foot and Shin runs; 24 Nov steady run; 29 Nov tempo run (streamed). The 28 Nov walks tested streaming only.
+- **Runs analysed:** 22 and 27 Oct (thigh phone only); 22 Nov Test, Foot and Shin runs; 24 Nov steady run; 29 Nov tempo run (streamed, and re-run from the phones' local recordings: identical results). The 28 Nov walks tested streaming only.
 - **Pods and firmware:** future work.
 
 Day-by-day detail in `docs/worklog.md`, decisions in `docs/decisions.md`, report notes per part in `docs/report-notes/`, and the analysis methods in `docs/pipeline-methods.html` and `docs/pipeline-explainer.html`.
@@ -54,12 +54,12 @@ Each link has a written contract in `docs/contracts/`: `analysis-output.md` (Pip
 
 ## Data
 
-The raw Sensor Logger exports of eight runs (22 Oct to 28 Nov 2026) are published as the repository's GitHub Release, one zip per run, with `analysis-outputs.zip` (the Pipeline's results, computed from the published copies), `strip-manifest.csv` and `SHA256SUMS.txt`. All health and running data are unchanged; only device and network identifiers were replaced by pseudonyms (`left_foot`, `right_foot`, `hr_phone`, `coros_strap`), the strap's serial suffix removed and an Apple Watch entry dropped. Running the Pipeline on the original and the published copies gives identical metrics, findings, flags and LLM input. Details, per-run changes and the runner's consent: [`data/README.md`](data/README.md) and [`data/STRIPPING.md`](data/STRIPPING.md).
+The raw Sensor Logger exports of nine runs (22 Oct to 29 Nov 2026) are published in a shared Google Drive folder (link in [`data/README.md`](data/README.md)), one zip per run, with `analysis-outputs.zip` (the Pipeline's results, computed from the published copies), `strip-manifest.csv` and `SHA256SUMS.txt`. All health and running data are unchanged; only device and network identifiers were replaced by pseudonyms (`left_foot`, `right_foot`, `hr_phone`, `coros_strap`), the strap's serial suffix removed and an Apple Watch entry dropped. Running the Pipeline on the original and the published copies gives identical metrics, findings, flags and LLM input. Details, per-run changes and the runner's consent: [`data/README.md`](data/README.md) and [`data/STRIPPING.md`](data/STRIPPING.md).
 
 **Re-run the analysis on the published data** (with [uv](https://docs.astral.sh/uv/)):
 
 1. Clone this repository.
-2. From the Release, download a run's zip, `analysis-outputs.zip` and `SHA256SUMS.txt`; check them with `shasum -a 256 -c SHA256SUMS.txt` (it reports the files you downloaded as OK).
+2. From the shared folder, download a run's zip, `analysis-outputs.zip` and `SHA256SUMS.txt`; check them with `shasum -a 256 -c SHA256SUMS.txt` (it reports the files you downloaded as OK).
 3. Unzip the run and `analysis-outputs.zip`.
 4. From the repository root:
 
@@ -128,7 +128,7 @@ The server tests use `server/fixtures/example-analysis.json`, an invented exampl
 
 - **On the server:** the streamed and uploaded runs, including heart rate, RPE and run times, are stored on Railway (US region), reachable only over HTTPS. Each phone has its own key for `/ingest`; every change through `/api` needs `API_KEY`, except follow-up questions to the LLM, which are capped at 20 model calls an hour. The hosted dashboard is public and read only, so it shows the runner's data to anyone with the link; it is to be taken down a month after marking.
 - **Sent to the LLM:** only the `llm_input` block of an analysis (findings, the metrics behind them, caveats and flags: no raw samples, time series or device IDs). It goes to OpenRouter and the free model's host, which may log it.
-- **Published:** the raw exports in the GitHub Release, with device and network identifiers pseudonymised (see [Data](#data)).
+- **Published:** the raw exports in the shared Google Drive folder, with device and network identifiers pseudonymised (see [Data](#data)).
 - **Secrets:** Wi-Fi and pod keys in an untracked `secrets.h` (from `firmware/secrets.h.example`), server keys in the untracked `server/.env` or as Railway variables; none are in the repository.
 
 ## Future work: foot pods
