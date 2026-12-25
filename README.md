@@ -3,6 +3,7 @@
 Code, data and documentation for a term project in DESE71003 Sensing and Internet of Things (MSc Cleantech Innovation, Imperial College London, 2026-27): measuring and explaining changes in gait and heart rate during runs with foot-mounted phones. The code and the Railway services keep the project's earlier working name, `running-pod` (Python package `runpod`).
 
 - **Hosted dashboard (read only):** https://dashboard-production-ff5eb66a.up.railway.app
+- **Video (how the app works):** https://www.youtube.com/watch?v=2F2sycCKh9k
 - **Raw data:** [shared Google Drive folder](https://drive.google.com/drive/folders/1ar2kXurITdTQlTCLrYQcF5yQ5inHVIyH?usp=sharing), one zip per run plus the analysis outputs and checksums (see [Data](#data))
 
 Three phones record each run. Two iPhone 16 Pro, laced into running armbands on the feet, record foot motion with Sensor Logger at about 100 Hz; an iPhone 13 in the thigh pocket records heart rate from a COROS strap (about 1 Hz) and its own motion. Three jumps at the start and end of each run align the three clocks. Each phone streams its data to the server in 1 s batches over mobile data; the server rebuilds each recording, runs the analysis pipeline, and writes a plain-language overview of the run with an LLM, with every number checked against the analysis. With the runner's effort rating (RPE), the system measures within-run fatigue (ground contact time, left vs right asymmetry, heart-rate drift) and recommends the next session from yes/no flags that the pipeline decides.
