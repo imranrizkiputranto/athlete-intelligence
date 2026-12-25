@@ -2,6 +2,7 @@
 
 Code, data and documentation for a term project in DESE71003 Sensing and Internet of Things (MSc Cleantech Innovation, Imperial College London, 2026-27): measuring and explaining changes in gait and heart rate during runs with foot-mounted phones. The code and the Railway services keep the project's earlier working name, `running-pod` (Python package `runpod`).
 
+- **Static copy of the dashboard (read only, no server needed):** https://athlete-intelligence-two.vercel.app/ (see [`docs/static-hosting.md`](docs/static-hosting.md))
 - **Hosted dashboard (read only):** https://dashboard-production-ff5eb66a.up.railway.app
 - **Video (how the app works):** https://www.youtube.com/watch?v=2F2sycCKh9k
 - **Raw data:** [shared Google Drive folder](https://drive.google.com/drive/folders/1ar2kXurITdTQlTCLrYQcF5yQ5inHVIyH?usp=sharing), one zip per run plus the analysis outputs and checksums (see [Data](#data))
