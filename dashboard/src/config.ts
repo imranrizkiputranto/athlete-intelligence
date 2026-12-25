@@ -7,4 +7,9 @@
 //                   (server/app/main.py: changes need API_KEY); this only avoids buttons that fail.
 //                   Follow-up questions stay: they are open on the API, capped per hour.
 export const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/$/, "");
-export const READ_ONLY = import.meta.env.VITE_READ_ONLY === "true";
+//
+// Static copy (npm run build:static, docs/static-hosting.md):
+//   VITE_STATIC     "true": no API. Data come from the files saved in public/data by
+//                   tools/export_static.py. Always read-only, and no follow-up questions.
+export const STATIC = import.meta.env.VITE_STATIC === "true";
+export const READ_ONLY = STATIC || import.meta.env.VITE_READ_ONLY === "true";

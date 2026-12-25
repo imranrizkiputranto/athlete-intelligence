@@ -1,0 +1,4 @@
+run_id,analysis_source,date,session,rpe,duration_min,session_load_au,contact_late_vs_early_left_pct,contact_late_vs_early_right_pct,asymmetry_change_pp,hr_late_vs_early_bpm,hr_drift_steady_bpm_per_min,cadence_late_vs_early_pct,matched_by,movement_source,pipeline_version,git_commit
+run_6b0f50e04ed887361c31c262,runpod,2026-11-22,Threshold,6,31.0,186,1.1,0.8,0.3,4.9,0.19,0.6,speed,foot phones,runpod 0.7.1,
+run_6b0f50344ed887361c31c258,runpod,2026-11-24,Tempo Run,6,28.1,169,4.1,0.5,2.2,3.0,0.06,1.8,speed,foot phones,runpod 0.7.0,
+run_6b0c6e8a4ed887361c31c227,runpod,2026-11-29,Tempo Run,7,33.0,231,6.3,2.3,-2.1,-0.1,-0.09,2.7,speed,foot phones,runpod 0.7.1,

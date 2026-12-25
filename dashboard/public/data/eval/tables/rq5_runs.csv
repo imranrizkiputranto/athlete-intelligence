@@ -1,0 +1,4 @@
+run_id,created_at,status,pods,analysis_source,first_upload_at,last_upload_at,processing_s,upload_to_processed_s,streams,samples_kept_min_pct,error
+run_6b0c6e8a4ed887361c31c227,2026-11-29T18:27:22.798000+00:00,processed,,runpod,,2026-11-29T18:24:51.278000+00:00,20.922122,179.395499,4,99.515,
+run_6b0f50344ed887361c31c258,2026-12-01T22:54:44.176000+00:00,processed,,runpod,,2026-12-01T22:56:33.725000+00:00,11.281788,6.777582,4,100.0,
+run_6b0f50e04ed887361c31c262,2026-12-01T22:57:36.523000+00:00,processed,,runpod,,2026-12-01T23:00:10.580000+00:00,9.427448,6.936922,4,100.0,

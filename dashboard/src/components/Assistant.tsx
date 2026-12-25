@@ -5,7 +5,7 @@
 // Follow-up questions call the real model; the reply streams in word by word once it arrives.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../api";
-import { READ_ONLY } from "../config";
+import { READ_ONLY, STATIC } from "../config";
 import type { Explanation, Question } from "../types";
 import { Icon, Spark } from "./ui";
 
@@ -155,7 +155,7 @@ export default function Assistant({ runId, hasAnalysis, history, onChange, overv
   const timers = useRef<number[]>([]);
   const busy = turns.some((t) => t.status === "thinking" || t.status === "streaming");
 
-  useEffect(() => { api.questions().then(setQuestions).catch(() => setQuestions([])); }, []);
+  useEffect(() => { if (!STATIC) api.questions().then(setQuestions).catch(() => setQuestions([])); }, []);
 
   // The overview is its own block at the top. Ask for it only when none is stored and the server
   // is not about to store one.
@@ -292,7 +292,8 @@ export default function Assistant({ runId, hasAnalysis, history, onChange, overv
         </div>
       </div>
 
-      <div className="a-foot">
+      {/* Static copy: nothing can answer a new question; the stored replies stay above. */}
+      {!STATIC && <div className="a-foot">
         <form className="a-input" onSubmit={submitTyped}>
           <label htmlFor="a-q" className="sr-only">Ask about this run</label>
           <input id="a-q" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off"
@@ -308,7 +309,7 @@ export default function Assistant({ runId, hasAnalysis, history, onChange, overv
             </button>
           ))}
         </div>
-      </div>
+      </div>}
     </section>
   );
 }

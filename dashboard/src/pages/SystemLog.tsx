@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { STATIC } from "../config";
 import { SectionHeader, Stat } from "../components/ui";
 import { fmtBytes, fmtDay, fmtDuration, fmtPct, fmtSpeed, fmtTime } from "../format";
 import { ROLE_LABEL } from "../components/FilesPanel";
@@ -47,7 +48,7 @@ export default function SystemLog() {
 
       <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
         <h2 className="display" style={{ fontSize: 36 }}>Uploads</h2>
-        <button type="button" className="btn btn--sm" onClick={load}>Refresh</button>
+        {!STATIC && <button type="button" className="btn btn--sm" onClick={load}>Refresh</button>}
       </div>
       <div className="table-wrap" style={{ marginBottom: 48 }}>
         {events && events.length === 0 ? (

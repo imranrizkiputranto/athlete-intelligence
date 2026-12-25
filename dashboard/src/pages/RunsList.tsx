@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
-import { READ_ONLY } from "../config";
+import { READ_ONLY, STATIC } from "../config";
 import { SectionHeader, Sparkline, StatusBadge } from "../components/ui";
 import { caveatText, contactTimeTile, metricText, quantityLabel } from "../contract";
 import { fmtClock, fmtDate } from "../format";
@@ -109,7 +109,7 @@ export default function RunsList() {
         )}
       </div>
 
-      {error && <div className="banner" style={{ marginBottom: 24 }}><span className="badge badge--bad">Error</span> Could not load runs: {error}. Is the server running on :8080?</div>}
+      {error && <div className="banner" style={{ marginBottom: 24 }}><span className="badge badge--bad">Error</span> Could not load runs: {error}.{!STATIC && " Is the server running on :8080?"}</div>}
 
       <div className="feed-layout">
         <aside className="side" aria-label="Totals">

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { STATIC } from "../config";
+import snapshot from "../snapshot.json";
 import { Icon, SectionHeader, Sparkline, Stat, StatusBadge, useReveal } from "../components/ui";
 import { metricText, quantityLabel, shortMetricLabel, signed } from "../contract";
 import { fmtClock, fmtDay, fmtDuration, fmtPct } from "../format";
@@ -198,13 +200,14 @@ export default function Home() {
             <Link to="/runs" className="btn btn--primary">View training <Icon.arrowRight /></Link>
             <a href="#how" className="btn btn--ghost">How it works</a>
           </div>
-          {offline && <p className="label" style={{ marginTop: 16 }}>Server offline: live numbers unavailable</p>}
+          {offline && <p className="label" style={{ marginTop: 16 }}>{STATIC ? "Saved numbers could not be loaded" : "Server offline: live numbers unavailable"}</p>}
+          {STATIC && <p className="label" style={{ marginTop: 16 }}>Read-only copy, saved {fmtDay(snapshot.saved_at)}. The recording system no longer needs to be running.</p>}
         </div>
         <Phone run={latest} />
       </section>
 
       {/* ---------------------------------------------------------------- stats strip */}
-      <section className="strip" aria-label="Live system numbers">
+      <section className="strip" aria-label={STATIC ? "System numbers when this copy was saved" : "Live system numbers"}>
         <div className="statline">
           <Stat label="Runs recorded" value={s?.runs.total ?? "–"} />
           <Stat label="Uploads accepted" value={fmtPct(s?.uploads.success_rate)} />
@@ -299,7 +302,9 @@ export default function Home() {
             </p>
             <div className="card card--well stack-sm">
               <span className="label">Privacy</span>
-              <p className="small muted">Raw sensor and heart-rate data are stored on the project's own server on Railway, behind a key per phone and an API key. The LLM only sees computed metrics, and free models may log what they receive: that trade-off is part of the evaluation.</p>
+              <p className="small muted">{STATIC
+                ? "This copy holds computed results and heart-rate charts, not the raw sensor recordings, and device IDs are replaced by names such as left_foot."
+                : "Raw sensor and heart-rate data are stored on the project's own server on Railway, behind a key per phone and an API key."} The LLM only sees computed metrics, and free models may log what they receive: that trade-off is part of the evaluation.</p>
             </div>
           </div>
         </div>

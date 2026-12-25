@@ -1,13 +1,16 @@
 // Typed calls to the FastAPI server. In development Vite proxies /api to :8080.
 import type { PhoneRole, EvalSummary, Rq3Row, Rq4ModelRow, Rq5RunRow, Rq5StreamRow, Explanation, Question, Rpe, Run, RunDetail, RunNotes, RunTiming, UploadEvent } from "./types";
 
-import { API_BASE } from "./config";
+import { API_BASE, STATIC } from "./config";
+
+/** Static copy: the saved files mirror the API paths, /api/runs/<id> -> /data/runs/<id>.json. */
+const url = (path: string, ext = ".json") => (STATIC ? `${path.replace(/^\/api/, "/data")}${ext}` : `${API_BASE}${path}`);
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, init);
+  const res = await fetch(url(path), init);
   const body = await res.json().catch(() => null);
   if (!res.ok) {
-    const detail = body?.detail ?? body?.error ?? res.statusText;
+    const detail = body?.detail ?? body?.error ?? (res.statusText || `HTTP ${res.status}`);
     throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
   }
   return body as T;
@@ -56,4 +59,5 @@ export const api = {
 };
 
 /** Link to a CSV export of an evaluation table (the browser downloads it). */
-export const csvUrl = (table: string) => `${API_BASE}/api/eval/tables/${table}.csv`;
+export const csvUrl = (table: string) =>
+  STATIC ? url(`/api/eval/tables/${table}`, ".csv") : `${API_BASE}/api/eval/tables/${table}.csv`;

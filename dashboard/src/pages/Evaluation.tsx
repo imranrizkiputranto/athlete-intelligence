@@ -254,7 +254,7 @@ export default function Evaluation() {
         <span className="label" id="exports"><b>Exports</b> · CSV, one file per table</span>
         <div className="card exports" style={{ padding: 0, overflow: "hidden" }}>
           {EXPORTS.map((e) => (
-            <a key={e.table} className="list-row" href={csvUrl(e.table)} download>
+            <a key={e.table} className="list-row" href={csvUrl(e.table)} download={`runpod_${e.table}.csv`}>
               <span className="chip">{e.rq}</span>
               <span className="stack-sm" style={{ gap: 2, flex: 1, minWidth: 0 }}>
                 <span className="mono small">runpod_{e.table}.csv</span>
